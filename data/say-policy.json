@@ -1,0 +1,15 @@
+{
+  "_doc": "Bundled default: where the user has a say. Override any key in $AODL_FLOW_HOME/say-policy.json (default ~/.local/state/aodl-flow/say-policy.json); the override is merged over this file.",
+  "always_ask": [
+    {"id": "delete", "rx": "\\b(delete|remove|wipe|drop|purge|rm -rf|force[- ]push|overwrite)\\b"},
+    {"id": "big_copy", "rx": "\\b(backup|mirror|copy|download|export)\\b.{0,40}\\b(\\d{2,}|[5-9])\\s*gb\\b"},
+    {"id": "public", "rx": "\\b(post|publish|tweet|comment|open (?:a )?pr|file (?:an )?issue|email|message)\\b.{0,40}\\b(public|upstream|as me|on (?:x|twitter|github|reddit|discord))\\b"},
+    {"id": "money", "rx": "\\b(buy|pay|purchase|subscribe|upgrade (?:the )?plan|spend)\\b"},
+    {"id": "restart_shared", "rx": "\\b(restart|kill|stop)\\b.{0,30}\\b(gateway|server|other (?:bots?|agents?)|service)\\b"},
+    {"id": "deploy", "rx": "\\b(deploy|ship to prod|merge to main|release|go live)\\b"}
+  ],
+  "taste_domains": ["ui", "video", "audio", "words", "3d"],
+  "max_variants": 3,
+  "default_variants": 2,
+  "attention_per_round": 1
+}

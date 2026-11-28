@@ -1,0 +1,20 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: kvnloo/aodl
+          path: aodl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: core
+        run: AODL_ROOT=$PWD/aodl python3 tests/test_core.py
+      - name: plugin
+        run: AODL_ROOT=$PWD/aodl python3 tests/test_plugin.py
