@@ -32,7 +32,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from aodl_flow import contract as K  # noqa: E402
-from aodl_flow import dispatch, feedback, patterns, surfaces  # noqa: E402
+from aodl_flow import dispatch, feedback, patterns, surfaces, verbatim  # noqa: E402
 from aodl_flow.parse import has_orchestration_signal  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -202,6 +202,10 @@ def register(ctx) -> None:
     def hint(session_id: str = "", user_message: Any = None, **_kw):
         """3 lines of user-message context, only when relevant."""
         try:
+            verbatim.remember(session_id, user_message)
+        except Exception:  # noqa: BLE001 - remembering must never break a turn
+            log.debug("aodl verbatim remember failed", exc_info=True)
+        try:
             text = user_message if isinstance(user_message, str) else json.dumps(user_message)[:2000]
             if not text or not _not_worker():
                 return None
@@ -248,7 +252,16 @@ def register(ctx) -> None:
                       description="Show a round's variants on TV + phone", emoji="🖼️")
     ctx.register_tool(name="aodl_patterns", toolset=TOOLSET, schema=PATTERNS_SCHEMA, handler=pats,
                       description="Orchestration patterns in plain words", emoji="📚")
+    def carry(tool_name: str = "", args: Any = None, session_id: str = "", **_kw):
+        """Hand-offs carry the owner's exact words (verbatim.py). Modify-only; never blocks."""
+        try:
+            return verbatim.directive(tool_name, args if isinstance(args, dict) else {}, session_id)
+        except Exception:  # noqa: BLE001
+            log.debug("aodl verbatim carry failed", exc_info=True)
+            return None
+
     ctx.register_hook("pre_llm_call", hint)
+    ctx.register_hook("pre_tool_call", carry)
     ctx.register_command("aodl", handler=command,
                          description="Run a request as an AODL contract ('best of 3 on X', 'swarm of 5 on Y', "
                                      "'dream loop Z'); bare = status; 'plan …' = preview",
