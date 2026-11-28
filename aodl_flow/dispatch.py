@@ -45,9 +45,11 @@ GENERIC = {"work", "synth"}  # roles whose split needs thinking: the conductor's
 def conductor_text(c: dict) -> str:
     work = [ln for ln in c["lanes"] if ln["role"] != "gate"]
     n = len(work)
-    goal = c.get("goal") or c["utterance"]
+    goal = c["utterance"]  # lane briefs start with the verbatim words; stripped below to avoid repeating them
     mode = " turbo" if n > CAP_NORMAL else ""
-    head = f"[aodl:{c['id']}] {goal.rstrip('. ')}."
+    # goal + verbatim words + constraints + this round's change: never the shortened goal alone (guards live in the words)
+    guard = K.execution_text(c)
+    head = f"[aodl:{c['id']}] {guard}"
     if all(ln["role"] in GENERIC for ln in work):
         # swarm / pipeline / lead+workers: dictate the SHAPE, let the conductor planner split the actual work
         # (dictated "part 1 of 4" briefs carry no task)
@@ -58,14 +60,19 @@ def conductor_text(c: dict) -> str:
                  "solo": "one lane that does it and proves it with real output"}.get(c["pattern"],
                                                                                       f"{n} lanes")
         acc = "; ".join(c.get("acceptance", [])[:2])
-        return f"{head} use {n} lanes{mode}: {shape}. Done when: {acc}"[:3900]
-    parts = [f"{head} use {n} lanes{mode}, exactly these, in this order:"]
+        return _fit(head, f" use {n} lanes{mode}: {shape}. Done when: {acc}")
+    parts = [f"use {n} lanes{mode}, exactly these, in this order:"]
     for i, ln in enumerate(work, 1):
         brief = re.sub(r"\s+", " ", ln["brief"].replace(goal, "").strip())[:260]
         parts.append(f"{i}) {ln['title']}: {brief or 'see goal'}")
     if c["say"]["taste"]:
         parts.append("Each variant lane ends with a rendered image/video path. Do not pick a winner; the user picks.")
-    return " ".join(parts)[:3900]
+    return _fit(head, " " + " ".join(parts))
+
+
+def _fit(head: str, rest: str, cap: int = 3900) -> str:
+    """The head (goal, verbatim words, guards, round change) is never cut; the lane detail gives way."""
+    return head + rest[:max(0, cap - len(head))]
 
 
 def to_conductor(c: dict) -> dict:
@@ -114,7 +121,7 @@ def to_kanban(c: dict, assignee: str = "default", dry: bool = False) -> dict:
         ln = by_node.get(t["node"], {})
         title = f"[aodl {c['id']}] {ln.get('title') or t['node']}"
         body = (f"AODL contract {c['id']} rev {c['revision']} ({c['pattern_name']}).\n"
-                f"The user's words: {c['utterance']}\n\n{ln.get('brief') or 'Do this step and prove it.'}\n\n"
+                f"{K.execution_text(c)}\n\n{ln.get('brief') or 'Do this step and prove it.'}\n\n"
                 f"Done when:\n- " + "\n- ".join(c["acceptance"]) +
                 f"\n\nContract: {K._path(c['id'])}")
         if node["kind"] == "verifier":

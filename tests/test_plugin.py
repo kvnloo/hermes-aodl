@@ -137,6 +137,33 @@ def main():
     assert ctx.tools["aodl_run"][1]() is False
     os.environ.pop("Z0LIVE_LANE_WORKER")
 
+    # structured intent through the real tool interface; raw words + guards survive dispatch and feedback
+    raw = "swarm of 4 on auditing dead code across the repos, don't delete anything, I want a list with file paths"
+    g = call(ctx, "aodl_run", text=raw, target="conductor")  # "delete" would auto-route to real kanban
+    assert g["intent"]["goal"] == "auditing dead code across the repos" and g["intent"]["goal_source"] == "parsed", g["intent"]
+    assert g["intent"]["utterance"] == raw and "don't delete anything" in g["intent"]["constraints"]
+    assert g["intent"]["acceptance"][0] == "a list with file paths"
+    sent = json.loads((TMP / "cond" / "inbox.jsonl").read_text().splitlines()[-1])["text"]
+    assert f'"{raw}"' in sent and "Goal: auditing dead code across the repos." in sent and "don't delete anything" in sent, sent
+    e = call(ctx, "aodl_run", text=raw, target="none", goal="dead code audit", constraints=["read-only"], acceptance=["one row per repo"])
+    assert e["intent"]["goal"] == "dead code audit" and e["intent"]["goal_source"] == "explicit"
+    assert e["intent"]["constraints"][0] == "read-only" and e["intent"]["acceptance"][0] == "one row per repo"
+    # nothing parseable -> no goal invented, raw words still dispatched
+    n = call(ctx, "aodl_plan", text="swarm of 4")
+    assert n["intent"]["goal"] is None and n["intent"]["goal_source"] == "none" and n["intent"]["utterance"] == "swarm of 4"
+    # feedback keeps goal; next round's dispatch still carries the raw words + guards + the round change
+    t2 = "dream loop the TV home view, I wanna pick, don't touch the nav bar"
+    d = call(ctx, "aodl_run", text=t2)
+    assert d["intent"]["goal"] == "the TV home view", d["intent"]
+    f2 = call(ctx, "aodl_feedback", id=d["id"], text="A but warmer")
+    assert f2["contract"]["intent"]["goal"] == "the TV home view" and f2["contract"]["intent"]["utterance"] == t2
+    sent2 = json.loads((TMP / "cond" / "inbox.jsonl").read_text().splitlines()[-1])["text"]
+    assert t2 in sent2 and "don't touch the nav bar" in sent2 and "Round 2" in sent2 and "warmer" in sent2, sent2
+    # TV/Kanban cards carry the same intent text
+    cc = K.build(raw)
+    body_cards = dispatch.to_kanban(cc, dry=True)
+    assert body_cards["cards"] and "don't delete anything" in K.execution_text(cc)
+
     out = ctx.commands["aodl"]("plan best of 2 on the readme intro")
     assert "Best of N x2" in out and "not started" in out, out
     print("ok plugin:", len(ctx.tools), "tools, hook, /aodl; tmp", TMP)

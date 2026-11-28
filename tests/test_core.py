@@ -64,7 +64,8 @@ def test_goal_keeps_task_and_swarm_text_has_no_dummy_briefs():
     from aodl_flow import dispatch
     c = contract.build("swarm of 2, read only: report the git state of two repos. I want two short status cards",
                        aodl_root=ROOT)
-    assert c["goal"].startswith("swarm of 2, read only: report the git state")
+    assert c["goal"] == "read only: report the git state of two repos", c["goal"]
+    assert c["utterance"].startswith("swarm of 2, read only")  # raw words kept separately
     assert c["outcome"] == "two short status cards" and "two short status cards" in c["acceptance"]
     t = dispatch.conductor_text(c)
     assert "use 3 lanes" in t and "part 1 of" not in t and "report the git state" in t, t

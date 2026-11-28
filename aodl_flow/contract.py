@@ -84,11 +84,19 @@ def _gate_tail(g: Graph, decision: dict) -> None:
 
 
 def build(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None,
-          harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat") -> dict:
+          harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat",
+          goal: str | None = None, acceptance: list[str] | None = None, constraints: list[str] | None = None) -> dict:
+    """goal / acceptance / constraints are the structured intent. Explicit values win; otherwise the goal is parsed
+    out of the words (None if it cannot be) and constraints are the guard clauses the user said. The raw
+    utterance is always kept and always travels with the work (`execution_text`)."""
     req = parse(text, agents=agents, pattern=pattern, outcome=outcome)
     if harness:
         req.harness = harness
-    decision = say.decide(text, req.taste, req.wants_pick, req.hands_off)
+    # a guard ("don't delete anything") is the opposite of an irreversible ask: keep it out of the gate scan
+    scan = text
+    for gd in req.guards:
+        scan = scan.replace(gd, " ")
+    decision = say.decide(scan, req.taste, req.wants_pick, req.hands_off)
     pid, why = choose(req, decision)
     if pid == "dream_loop" and not decision["taste"] and not req.hands_off:
         # saying "dream loop" is itself asking to pick: the loop's humanGate is the point
@@ -122,7 +130,11 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
     except Exception as e:  # spec missing/broken: say so, never pretend it validated
         issues = [f"spec unavailable: {e}"]
 
-    goal = text  # the user's whole sentence is the job; an "I want ..." clause is an acceptance check, not the goal
+    goal_source = "explicit" if (goal or "").strip() else "parsed" if req.goal else "none"
+    goal = (goal or "").strip() or req.goal  # None when neither given nor parseable: never invented
+    cons = [c.strip() for c in (constraints or []) if c and c.strip()]
+    cons += [g for g in req.guards if g not in cons]
+    brief_goal = text  # lanes always get the whole sentence: guards and nuance live there
     history = ""
     if decision["taste"]:
         from .feedback import taste_context  # noqa: PLC0415 - feedback imports this module
@@ -132,15 +144,16 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
                 f"picked {','.join(r['picked']) or '-'}: {r['words'] or 'no notes'}" for r in past)[:600]
     lanes = []
     for ln in built.lanes:
-        brief = _brief(goal, ln, pid, n)
+        brief = _brief(brief_goal, ln, pid, n)
         if history and ln["role"] in ("candidate", "critic"):
             brief += history
         lanes.append({**ln, "label": g.labels.get(ln["node"], ln["node"]), "brief": brief})
     contract = {
-        "id": cid, "created": created, "source": source, "utterance": text, "goal": text, "request": req.as_dict(),
+        "id": cid, "created": created, "source": source, "utterance": text, "goal": goal, "goal_source": goal_source,
+        "constraints": cons, "request": req.as_dict(),
         "pattern": pid, "pattern_name": pat.name, "pattern_plain": pat.plain, "why": why, "agents": n,
         "harness": req.harness, "outcome": req.outcome,
-        "acceptance": _acceptance(req, decision),
+        "acceptance": _acceptance(req, decision, acceptance),
         "say": decision, "notes": built.notes,
         "valid": not issues and not compile_issues, "issues": issues + compile_issues,
         "aodl": doc, "plan": plan, "lanes": lanes, "revision": 0, "status": "drafted", "feedback": [],
@@ -167,9 +180,23 @@ def _brief(goal: str, ln: dict, pid: str, n: int) -> str:
     return f"{goal}\n{ln['title']}: do this part end to end and prove it with real output."
 
 
-def _acceptance(req: Request, decision: dict) -> list[str]:
-    out = []
-    if req.outcome:
+def execution_text(c: dict) -> str:
+    """What the executor must see: the verbatim words (guards included), the parsed/explicit goal when it differs,
+    constraints, and the current round's change. Used by dispatch and feedback; never just the goal."""
+    parts = []
+    if c.get("goal") and c["goal"].strip().lower() != c["utterance"].strip().lower():
+        parts.append(f"Goal: {c['goal'].rstrip('. ')}.")
+    parts.append(f"User's words (verbatim, obey any don'ts): \"{c['utterance'].strip()}\"")
+    if c.get("constraints"):
+        parts.append("Constraints: " + "; ".join(c["constraints"]) + ".")
+    if c.get("revision") and c.get("next_round"):
+        parts.append(f"Round {c['revision'] + 1}: {c['next_round']}.")
+    return " ".join(parts)
+
+
+def _acceptance(req: Request, decision: dict, explicit: list[str] | None = None) -> list[str]:
+    out = [a.strip() for a in (explicit or []) if a and a.strip()]
+    if req.outcome and req.outcome not in out:
         out.append(req.outcome)
     out.append("result shown on the TV and in Dash with proof (screenshot/log/URL), not a claim")
     if decision["taste"]:
@@ -223,9 +250,12 @@ def latest(n: int = 10) -> list[dict]:
 def summary(c: dict) -> str:
     """Plain-language, phone-sized."""
     gates = c["say"]["gates"]
-    lines = [f"{c['pattern_name']} x{c['agents']} — {c['why']}",
+    lines = ([f"goal: {c['goal']}"] if c.get("goal") else []) + [
+             f"{c['pattern_name']} x{c['agents']} — {c['why']}",
              f"  what it means: {c['pattern_plain']}",
              f"  your say: " + "; ".join(c["say"]["why"])]
+    if c.get("constraints"):
+        lines.append("  guards kept: " + "; ".join(c["constraints"]))
     work = [l for l in c["lanes"] if l["role"] != "gate"]
     lines.append("  lanes: " + ", ".join(l["title"] for l in work))
     if gates:

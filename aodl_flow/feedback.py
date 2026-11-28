@@ -59,7 +59,8 @@ def apply(cid: str, text: str, rev: int | None = None, surface: str = "voice") -
         f.write(json.dumps({"t": entry["t"], "contract": cid, "domain": c["request"].get("taste"),
                             "pattern": c["pattern"], "picked": i["picks"],
                             "rejected": [x["key"] for x in cands if x["key"] not in i["picks"]] if i["picks"] else [],
-                            "words": i["notes"], "utterance": c["utterance"]}) + "\n")
+                            "words": i["notes"], "utterance": c["utterance"],
+                            "goal": c.get("goal"), "constraints": c.get("constraints", [])}) + "\n")
     if i["accept"] and (i["picks"] or not cands):
         c["status"] = "accepted"
         nxt = None
@@ -79,7 +80,7 @@ def apply(cid: str, text: str, rev: int | None = None, surface: str = "voice") -
         c.pop("dispatch", None)
         c["candidates_prev"] = cands
         c["candidates"] = []
-        c["goal"] = f"{c['utterance']} \u2014 round {c['revision'] + 1}: {nxt}"
+        # goal stays the goal; the raw words + this round's change travel via K.execution_text (no overwrite)
     K.save(c)
     return {"ok": True, "interpreted": i, "status": c["status"], "revision": c["revision"],
             "next_round": nxt, "contract": c}

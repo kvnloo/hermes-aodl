@@ -53,6 +53,20 @@ _PATTERN = {"type": "string", "enum": PATTERN_IDS,
             "description": "Only if the user named one or the phrase clearly implies it; otherwise omit."}
 _OUTCOME = {"type": "string", "description": "The outcome the user expects, in their words, if they stated one."}
 
+_GOAL = {"type": "string", "description": "The job in one clause, only if the user stated it separately from the "
+         "orchestration words; omit and it is parsed from `text` (never invented). `text` stays verbatim either way."}
+_ACCEPT = {"type": "array", "items": {"type": "string"}, "maxItems": 8,
+           "description": "Checks the user said must hold when it is done, in their words. Omit if none were said."}
+_CONSTR = {"type": "array", "items": {"type": "string"}, "maxItems": 8,
+           "description": "Guards the user said (\"don't deploy\", \"no new deps\"). Omit if none; don't-clauses in "
+                          "`text` are kept anyway."}
+_INTENT = {"goal": _GOAL, "acceptance": _ACCEPT, "constraints": _CONSTR}
+
+
+def _intent(args: dict) -> dict:
+    return {k: args.get(k) for k in ("goal", "acceptance", "constraints")}
+
+
 RUN_SCHEMA = {"name": "aodl_run", "description": (
     "Turn the user's request into an AODL contract and start it. Use whenever they ask for several agents, name a "
     "pattern (swarm, best of N, dream loop, pipeline, supervisor, craid, mesh, auction) or asks to iterate on "
@@ -60,7 +74,7 @@ RUN_SCHEMA = {"name": "aodl_run", "description": (
     "kanban (durable builds, anything needing the user's yes/no), and puts the contract on the TV. Returns a "
     "phone-sized summary: read it to him as-is."),
     "parameters": {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {
-        "text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN, "outcome": _OUTCOME,
+        "text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN, "outcome": _OUTCOME, **_INTENT,
         "harness": {"type": "string", "enum": ["hermes", "codex", "claude", "grok"],
                     "description": "Only if the user named a model family."},
         "target": {"type": "string", "enum": ["auto", "conductor", "kanban", "none"], "default": "auto"},
@@ -69,7 +83,7 @@ PLAN_SCHEMA = {"name": "aodl_plan", "description": "Preview the AODL contract fo
                "anything (use when the user says 'what would you do' / 'plan it').",
                "parameters": {"type": "object", "additionalProperties": False, "required": ["text"],
                               "properties": {"text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN,
-                                             "outcome": _OUTCOME}}}
+                                             "outcome": _OUTCOME, **_INTENT}}}
 STATUS_SCHEMA = {"name": "aodl_status", "description": "Newest AODL contracts with live lane state and what each "
                  "is waiting on (often the user's pick). Read only.",
                  "parameters": {"type": "object", "additionalProperties": False, "properties": {
@@ -102,6 +116,8 @@ def _j(obj: Any) -> str:
 
 def _brief(c: dict) -> dict:
     return {"id": c["id"], "revision": c.get("revision", 0), "status": c.get("status"), "pattern": c["pattern"],
+            "intent": {"goal": c.get("goal"), "goal_source": c.get("goal_source"), "utterance": c["utterance"],
+                       "acceptance": c.get("acceptance"), "constraints": c.get("constraints")},
             "agents": c["agents"], "valid": c["valid"], "issues": c.get("issues", [])[:3],
             "say": K.summary(c), "lanes": [{"title": l["title"], "role": l["role"], "state": l.get("state")}
                                            for l in c["lanes"]],
@@ -137,7 +153,7 @@ def register(ctx) -> None:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
                         outcome=args.get("outcome"), harness=args.get("harness"), aodl_root=cfg("aodl_root"),
-                        source="tool")
+                        source="tool", **_intent(args))
             extra = go(c, args.get("target") or "auto")
             return _j({**_brief(K.load(c["id"])), **extra})
         except Exception as e:  # noqa: BLE001
@@ -147,7 +163,7 @@ def register(ctx) -> None:
     def plan(args: dict, **_kw) -> str:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
-                        outcome=args.get("outcome"), aodl_root=cfg("aodl_root"), source="plan")
+                        outcome=args.get("outcome"), aodl_root=cfg("aodl_root"), source="plan", **_intent(args))
             return _j({**_brief(c), "target_if_run": dispatch.auto_target(c)})
         except Exception as e:  # noqa: BLE001
             return _j({"error": f"{type(e).__name__}: {e}"})

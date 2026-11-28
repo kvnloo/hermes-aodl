@@ -59,6 +59,8 @@ class Request:
     harness: str | None = None
     outcome: str | None = None
     taste: str | None = None
+    goal: str | None = None          # the job, parsed from the words (None = could not parse; never invented)
+    guards: list[str] = field(default_factory=list)  # "don't deploy" / "without asking" clauses, verbatim
     wants_pick: bool = False
     hands_off: bool = False
     said: list[str] = field(default_factory=list)
@@ -69,6 +71,28 @@ class Request:
 
 def _word_hit(text: str, word: str) -> bool:
     return re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", text, re.I) is not None
+
+
+RX_GUARD = re.compile(r"(?:^|(?<=[.;,!?])\s+|\s+(?:and|but|then)\s+)((?:do not|don'?t|never|without|no)\b[^.;!?]*)", re.I)
+_LEAD = re.compile(r"^\W*(?:(?:hey|please|ok(?:ay)?|so|and|then|can you|could you|i (?:want|need|wanna) you to|"
+                   r"let'?s|throw|put|spin up|set up|give me|get me|use|run|do|have|with|using|on|at|to|for|of|in|"
+                   r"about|across)\b\W*)+", re.I)
+
+
+def extract_goal(text: str, drop: list[str], guards: list[str], outcome_clause: str | None) -> str | None:
+    """The job itself: the user's sentence minus orchestration scaffolding (counts, pattern words, harness,
+    'I wanna pick'), the expected-outcome clause and the guard clauses. Only ever a cut-down copy of what was
+    said; None when nothing meaningful is left."""
+    t = text
+    for piece in [outcome_clause, *guards, *drop]:
+        if piece:
+            t = re.sub(re.escape(piece), " ", t, count=1, flags=re.I)
+    for rx in (RX_PICK, RX_HANDSOFF):
+        t = rx.sub(" ", t)
+    t = re.sub(r"\s+([,.;:])", r"\1", re.sub(r"\s+", " ", t))
+    t = _LEAD.sub("", t.strip())
+    t = re.sub(r"(?:\s*[,;]|\s+(?:and|but|then|so|with|using))*\W*$", "", t).strip(" ,;:-")
+    return t if len(t) >= 3 and re.search(r"[A-Za-z0-9]{2,}", t) else None
 
 
 def parse(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None) -> Request:
@@ -107,6 +131,7 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
             r.harness = h
             break
     m = RX_OUTCOME.search(t)
+    oc_clause = m.group(0) if m else None
     if m:
         o = m.group(1).strip().rstrip(".")
         # "I want it calmer" -> "calmer"; "I want to see two cards" -> "see two cards"
@@ -120,6 +145,13 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
             break
     r.wants_pick = bool(RX_PICK.search(t))
     r.hands_off = bool(RX_HANDSOFF.search(t))
+    r.guards = [g.strip(" ,") for g in RX_GUARD.findall(t.replace(oc_clause, " ") if oc_clause else t)]
+    drop = list(r.said)
+    for w in HARNESS.get(r.harness or "", ()):
+        m2 = re.search(rf"[,;]?\s*(?:with |using |on )?\b{re.escape(w)}\b", t, re.I)
+        if m2:
+            drop.append(m2.group(0))
+    r.goal = extract_goal(t, drop, r.guards, oc_clause)
     # explicit args from the caller (a tool call, the voice planner) win over the text
     if agents:
         r.agents = agents
