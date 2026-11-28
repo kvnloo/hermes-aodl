@@ -85,6 +85,16 @@ AODL_ROOT=~/aodl python3 tests/test_plugin.py
 hermes plugins validate .
 ```
 
+For the Kanban integration test, use Python from an already prepared Hermes
+virtual environment. The test uses that environment as-is and puts all board
+state in disposable scratch. If provisioning an environment, keep `UV_CACHE_DIR`
+in a persistent cache outside test scratch.
+
+```bash
+AODL_ROOT=~/aodl HERMES_AGENT_ROOT=~/hermes-agent \
+  /path/to/hermes-venv/bin/python -B tests/test_kanban_gate_leak.py
+```
+
 ## License
 
 MIT
