@@ -18,6 +18,8 @@ jobs:
         run: AODL_ROOT=$PWD/aodl python3 tests/test_core.py
       - name: plugin
         run: AODL_ROOT=$PWD/aodl python3 tests/test_plugin.py
+      - name: plugin smoke scratch leak regression
+        run: AODL_ROOT=$PWD/aodl python3 -B tests/test_plugin_leak.py
       - uses: actions/checkout@v4
         with:
           repository: NousResearch/hermes-agent
