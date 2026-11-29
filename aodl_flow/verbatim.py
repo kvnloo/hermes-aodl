@@ -5,7 +5,7 @@ and the elided middle ("we have way more experience than that ... we've made a l
 the instruction that mattered. Nothing downstream could recover it.
 
 pre_llm_call remembers the owner's latest real messages per session (wrappers stripped, machine notices skipped).
-pre_tool_call on a hand-off tool (kanban_create, delegate_task, aodl_run/plan) returns a "modify" directive that
+pre_tool_call on a hand-off tool (kanban_create, kanban_comment, delegate_task, aodl_run/plan) returns a "modify" directive that
 appends those messages verbatim when the outgoing text does not already contain them whole. It never blocks.
 """
 from __future__ import annotations
@@ -112,6 +112,10 @@ def directive(tool_name: str, args: dict, session_id: str) -> dict | None:
                 changed = True
             new.append(t)
         return {"action": "modify", "args": {"tasks": new}} if changed else None
+    if tool_name == "kanban_comment":
+        # 11-28: a comment headed "don't reinterpret" rewrote 100% as 99%; the next worker reads comments as orders
+        miss = _missing(str(args.get("body") or ""), msgs)
+        return {"action": "modify", "args": {"body": (args.get("body") or "") + _block(miss)}} if miss else None
     if tool_name in ("aodl_run", "aodl_plan"):
         latest = msgs[-1]["text"]
         if _norm(latest) in _norm(str(args.get("text", ""))):

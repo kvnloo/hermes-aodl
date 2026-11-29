@@ -66,10 +66,46 @@ def choose(req: Request, decision: dict) -> tuple[str, str]:
         return req.pattern, f"you said '{req.pattern_said or p.name}'"
     if decision["taste"]:
         return "dream_loop", f"taste call ({req.taste or 'you want to pick'}) -> render variants, you pick"
+    if req.agents is None and req.many:
+        return "fanout", (f"you said '{next((s for s in req.said if s), 'agents')}' (agents, no number) -> swarm of "
+                          f"{default_agents(req, 'fanout')}, never one agent")
     n = req.agents or 1
     if n == 1:
         return "solo", "no pattern named, one agent -> solo + check"
     return "fanout", f"no pattern named, {n} agents -> split into independent parts + merge"
+
+
+LIVE = Path(os.environ.get("AODL_ROUTING_LIVE", str(Path.home() / ".local/state/routing/live.json")))
+FANOUT_DEFAULT = 3
+
+
+def _live_cap() -> int:
+    """Largest positive max_workflow_agents across routing lanes (live.json), 0 when unknown/none."""
+    try:
+        d = json.loads(Path(os.environ.get("AODL_ROUTING_LIVE", str(LIVE))).read_text())
+    except (OSError, ValueError):
+        return 0
+    vals = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "max_workflow_agents" and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    vals.append(int(v))
+                else:
+                    walk(v)
+    walk(d)
+    return max([v for v in vals if v > 0], default=0)
+
+
+def default_agents(req: Request, pid: str) -> int:
+    """The user's number wins. A swarm with no number = min(3, live cap if > 0 else 3). Else the pattern default."""
+    if req.agents:
+        return req.agents
+    if pid == "fanout":
+        cap = _live_cap()
+        return min(FANOUT_DEFAULT, cap) if cap > 0 else FANOUT_DEFAULT
+    return patterns.get(pid).default_n
 
 
 # --- build ----------------------------------------------------------------------------------------------------
@@ -98,7 +134,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
             f"dream loop -> you pick among <= {decision['max_variants']} rendered variants on TV/phone, "
             "or annotate by voice"]
     pat = patterns.get(pid)
-    n = req.agents or pat.default_n
+    n = default_agents(req, pid)
     if pid == "dream_loop":
         n = min(req.agents or decision["default_variants"], decision["max_variants"])
     created = time.time()

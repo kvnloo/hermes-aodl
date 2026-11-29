@@ -25,6 +25,17 @@ RX_COUNT2 = re.compile(rf"\b(?:{'|'.join(map(re.escape, _GROUP))})\s+(?:of|with)
                        rf"\b(\d{{1,2}}|{_NUMW})[- ]way\b|\bx\s?(\d{{1,2}})\b", re.I)
 RX_OUTCOME = re.compile(r"\b(?:i (?:want|expect|need)|so that|the outcome (?:is|should be)|done when|"
                         r"until|end result|goal is)\b[:,]?\s*(.+)", re.I)
+# Plural agents with no number: "by spawning agents", "fan out", "use several agents". Not one agent (11-28:
+# "USE IT EFFECTIVELY by spawning agents" became Solo x1).
+RX_MANY = re.compile(r"\b(?:spawn(?:s|ing)?|launch(?:es|ing)?|start(?:s|ing)?|use|using|run(?:s|ning)?|throw(?:ing)?|"
+                     r"fire up|kick off|deploy(?:ing)?|send(?:ing)?|dispatch(?:ing)?)\s+(?:\w+\s+){0,2}?"
+                     r"(?:agents|subagents|sub-agents|lanes|workers|bots|codexes)\b|"
+                     r"\b(?:multiple|several|many|some|more|parallel|a bunch of|lots of)\s+(?:\w+\s+)?"
+                     r"(?:agents|subagents|sub-agents|lanes|workers)\b|\bfan(?:ning)?[- ]?out\b", re.I)
+# "aodl" alone is a word Kevin uses about the plugin ("even with aodl, you have trouble ..."), not a request.
+RX_AODL_ASK = re.compile(r"\b(?:run|put|send|do|push|route|use|start|kick off)\s+(?:it|this|that|these|them|the \w+)?"
+                         r"\s*(?:through|via|with|as|in|into|on)?\s*(?:an?\s+)?aodl\b|\baodl[_ ](?:run|plan)\b|"
+                         r"^\s*/aodl\b", re.I)
 HARNESS = {"codex": ("codex", "gpt", "sol"), "claude": ("claude", "opus", "sonnet"),
            "hermes": ("hermes",), "grok": ("grok",)}
 # strong: the word alone makes it a taste call. weak: only with an aesthetic cue (RX_AESTHETIC), since "page",
@@ -61,6 +72,7 @@ class Request:
     taste: str | None = None
     wants_pick: bool = False
     hands_off: bool = False
+    many: bool = False          # said agents (plural) with no number
     said: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -120,6 +132,11 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
             break
     r.wants_pick = bool(RX_PICK.search(t))
     r.hands_off = bool(RX_HANDSOFF.search(t))
+    m = RX_MANY.search(t)
+    if m:
+        r.many = True
+        if m.group(0) not in r.said:
+            r.said.append(m.group(0))
     # explicit args from the caller (a tool call, the voice planner) win over the text
     if agents:
         r.agents = agents
@@ -147,9 +164,9 @@ def _resolve(name: str) -> str | None:
 
 def has_orchestration_signal(text: str) -> bool:
     """Cheap check for the pre_llm_call hook: did the user talk about agents/patterns at all?"""
-    if RX_COUNT.search(text) or RX_BEST.search(text) or RX_COUNT2.search(text):
+    if RX_COUNT.search(text) or RX_BEST.search(text) or RX_COUNT2.search(text) or RX_MANY.search(text):
         return True
     structural = [a for pid, p in PATTERNS.items() for a in p.aliases if pid != "dream_loop" and len(a) > 3]
     if any(_word_hit(text, a) for a in structural if a not in {"then", "split", "until", "lead", "options"}):
         return True
-    return any(_word_hit(text, a) for a in ("dream loop", "dreamloop", "aodl", "contract"))
+    return bool(RX_AODL_ASK.search(text)) or any(_word_hit(text, a) for a in ("dream loop", "dreamloop"))

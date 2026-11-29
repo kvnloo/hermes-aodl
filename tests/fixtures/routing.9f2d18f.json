@@ -1,0 +1,96 @@
+{
+  "_what": "Global model-routing ledger. Every bot/profile/host reads this. Standing rules only; live quota comes from ~/.local/state/routing/live.json (tools/routing-live, every 10 min). Change a rule here once and every router uses it on its next task.",
+  "_readers": "ledger-router delegation backend (Hermes subagents); tools/routing-pick (cron, kanban_create model/provider, codex/claude launches, scripts)",
+  "version": 1,
+  "updated": "2026-11-27",
+
+  "seats": {"tek": "claude", "default_claude": "claude", "_why": "Studio ~/.claude-sub2 (what every Hermes profile bills) is logged in as veeman961 = live.json lane 'claude' (checked .claude.json 11-28). Lane 'claude2' is kevin.s.rajan = Studio ~/.claude-ultra."},
+
+  "tiers": {
+    "light": "Mechanical: read/grep/summarize, inventory, formatting, rerun a test, ledger upkeep, status checks.",
+    "standard": "Bounded build/fix/research with a clear spec and a check command. DEFAULT.",
+    "deep": "Cross-system judgment, design, root cause after cheaper tries failed, final review."
+  },
+
+  "_routes": "Candidates per tier in preference order. A candidate is skipped when its `when` predicate is false or the privacy rule forbids it. The last entry is the fail-safe.",
+  "routes": {
+    "light": [
+      {"lane": "codex", "provider": "openai-codex", "model": "gpt-6.2-sol", "reasoning_effort": "low", "when": "codex_surplus"},
+      {"lane": "claude", "provider": "claude-subscription-directsdk-experimental", "model": "claude-haiku-5-5"}
+    ],
+    "standard": [
+      {"lane": "codex", "provider": "openai-codex", "model": "gpt-6.2-sol", "reasoning_effort": "medium", "when": "codex_surplus"},
+      {"lane": "claude", "provider": "claude-subscription-directsdk-experimental", "model": "claude-fable-5-2", "when": "fable_room"},
+      {"lane": "claude", "provider": "claude-subscription-directsdk-experimental", "model": "claude-sonnet-5-5"}
+    ],
+    "deep": [
+      {"lane": "claude", "provider": "claude-subscription-directsdk-experimental", "model": "claude-fable-5-2", "when": "fable_room"},
+      {"lane": "codex", "provider": "openai-codex", "model": "gpt-6.2-sol", "reasoning_effort": "high", "when": "codex_burn"},
+      {"lane": "claude", "provider": "claude-subscription-directsdk-experimental", "model": "claude-opus-5-5"}
+    ]
+  },
+
+  "fable": {"_what": "Kevin 11-28: 'use one hundred percent of my fable usage'. Claude resets refund Fable only (11-26), so Fable is the Claude model of choice and Opus is the last resort. fable_room = billed seat's Fable meter < cap_pct (unknown = room) and weekly < weekly_guard_pct. Fable-main traffic, not the free advisor pass (the advisor does not draw the Fable meter).", "cap_pct": 100, "weekly_guard_pct": 100, "_limits": "Kevin 11-28 20:20: 'no get to 100% wtf'. Fable runs until the seat is at 100%; he then presses his reset."},
+
+  "_task_routes": "z0live lanes (and any caller that knows the task type): task type -> lane slots in preference order. `first` is for lane 1 of an ask (what Kevin hears/sees first: fastest model that was reliable for this type); `rest` for the other lanes (quality). A candidate is skipped when its `when` predicate is false; codex slots are skipped for `private` types and for asks that look private. Evidence: z0live lane history 11-22..11-28, 419 lanes (cos-1128/router-inventory.md section A1); n, ok%, p50 s per row in `ev`. Read by tools/routing_core.pick_task, used by conductor.py only when flags.z0live_task_routing is true (or Z0LIVE_TASK_ROUTING=1).",
+  "flags": {"z0live_task_routing": true},
+  "slot_lanes": {"haiku": "claude", "sonnet": "claude", "opus": "claude", "fable": "claude", "sol": "codex", "terra": "codex", "astra": "codex", "luna": "codex", "sr": "free"},
+  "task_routes": {
+    "status":   {"private": false, "why": "live system state (services, lanes, TV, phones, quota, kanban counts)",
+                 "first": [{"slot": "sonnet", "ev": "n15 100% 26s"}, {"slot": "haiku", "ev": "n106 95% 48s"}, {"slot": "terra", "when": "codex_surplus", "ev": "n22 77% 64s"}],
+                 "rest":  [{"slot": "haiku", "ev": "n106 95% 48s"}, {"slot": "sonnet", "ev": "n15 100% 26s"}, {"slot": "terra", "when": "codex_surplus", "ev": "n22 77% 64s"}, {"slot": "opus"}],
+                 "sol_check": "Sol 6.2 on status: n7 71% 90s -> not first"},
+    "recall":   {"private": true, "why": "Kevin's threads, decisions, what he said, project status: reads chat history (his text) -> Claude/local only",
+                 "first": [{"slot": "sonnet", "ev": "status+research n21 100% 26-44s"}, {"slot": "haiku", "ev": "n114 94% 48s"}],
+                 "rest":  [{"slot": "haiku"}, {"slot": "sonnet"}, {"slot": "opus"}],
+                 "sol_check": "private: Sol not allowed"},
+    "research": {"private": false, "why": "how something works, compare options, look things up in repos/web",
+                 "first": [{"slot": "terra", "when": "codex_surplus", "ev": "n15 100% 57s"}, {"slot": "sonnet", "ev": "n6 100% 44s"}],
+                 "rest":  [{"slot": "sol", "when": "codex_surplus", "ev": "n73 93% 95s, most sources/card 6.3"}, {"slot": "terra", "when": "codex_surplus", "ev": "n15 100% 57s"}, {"slot": "sonnet"}, {"slot": "opus"}],
+                 "sol_check": "Sol 6.2 on research: n73 93% -> first for quality lanes"},
+    "deep":     {"private": false, "why": "explain / teach / why does / deep dive",
+                 "first": [{"slot": "sol", "when": "codex_surplus", "ev": "research n73 93%"}, {"slot": "opus"}],
+                 "rest":  [{"slot": "sol", "when": "codex_surplus"}, {"slot": "opus"}, {"slot": "fable"}, {"slot": "sonnet"}],
+                 "sol_check": "Sol first (deep reasoning; codex surplus)"},
+    "build":    {"private": false, "why": "make or change something inside the lane dir",
+                 "first": [{"slot": "sol", "when": "codex_surplus", "ev": "n50 98% 193s"}, {"slot": "sonnet", "ev": "n10 100% 148s"}, {"slot": "opus", "ev": "n56 89% 167s"}],
+                 "rest":  [{"slot": "sol", "when": "codex_surplus", "ev": "n50 98% 193s"}, {"slot": "opus", "ev": "n56 89% 167s"}, {"slot": "sonnet"}],
+                 "sol_check": "Sol 6.2 on build: n50 98% (best) -> first"}
+  },
+
+  "predicates": {
+    "codex_surplus": "codex band in [under-burn, on-pace] and weekly_used_pct < 85",
+    "codex_burn": "codex_surplus and a banked reset expires before codex natural reset + 24h (drain codex first or the reset is wasted)",
+    "stale_after_min": 30
+  },
+
+  "codex_deadline_override": {
+    "_what": "TEMPORARY (Kevin 11-28, t_ff7464d5 / t_1b8e0556). Codex lane only. tools/routing-live applies routing_core.codex_deadline_override every 10 min: behind the straight line to 100% at (credit expiry - lead_hours) -> codex max_workflow_agents = max(pace cap, min(max_workers, physical)); ahead/at -> pace cap unchanged. No increase on stale/inexact meters, missing credit, #1 not provably used before #2, short-window or manual hold. Self-expires (lane untouched) once credit #2 is used or expired. Admission-only: never stops in-flight work. Rollback: set enabled=false or delete this block; the next routing-live tick restores default routing.",
+    "enabled": true,
+    "max_workers": 10,
+    "lead_hours": 12,
+    "stale_after_min": 15,
+    "max_meter_gap_pct": 2,
+    "short_window_hold_pct": 95,
+    "worker_ram_mb": 512,
+    "hold": false,
+    "phase1": {"credit_expires": "2026-11-30T19:54:54Z", "start_ts": 1795898722, "start_pct": 40, "_start": "2026-11-28 14:45:22 CST direct 40% CodexBar reading"},
+    "phase2": {"credit_expires": "2026-12-01T22:28:46Z", "prior_reset_at": "2026-12-03T03:12:39Z", "_start": "new week = CodexBar weekly resetsAt - 7 d, baseline 0%; only after credit #1 shows used"}
+  },
+
+  "privacy": {
+    "_rule": "RULES.md 'Models and speed': anything that sees Kevin's message text or personal data runs on Claude or local models only.",
+    "claude_only_when_private": true,
+    "auto_detect": ["email address", "phone number", "Kevin's ask (verbatim)", "[pii]", "[phi]", "[sensitive]"]
+  },
+
+  "sources": [
+    "08-01 groot#14190: dynamic system that re-configures on usage availability; max concurrency when quota resets tomorrow",
+    "08-03 groot#46266: are we using sol-advisor globally? running outta tokens",
+    "08-13 groot#80836: cheap workers for the easiest parts (docs, review, commits)",
+    "08-14 groot#91632: luna/terra not sol for batch; store it so any agent can read it",
+    "11-09 fable-resets.json: Fable first each week to ~47-50%, press reset, then Opus",
+    "11-26 tek#250994: Claude resets refund Fable only, not Opus 5.5; Fable advisor with Sonnet main; 4 codex resets, use codex more",
+    "11-27 tek#264541: subagents step down dynamically; one global ledger, no hardcoding"
+  ]
+}
