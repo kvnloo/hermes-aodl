@@ -266,7 +266,9 @@ def conflicts(owner_msgs: list[str], outgoing: str, prior: str = "") -> list[tup
 
 
 MODES = ("block", "warn")
-DEFAULT_MODE = "warn"
+# block since f1149f9's re-score on the frozen T0 set (instruction-evolution RESCORE.md): G2 0 caught, 0 false blocks,
+# score 0 (was -3). Card t_6efb1777's rule: block only at score >= 0 with 0 false blocks. Set warn to go back.
+DEFAULT_MODE = "block"
 
 
 def mode_of(value: Any) -> str:
