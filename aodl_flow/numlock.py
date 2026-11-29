@@ -50,8 +50,21 @@ RX_SET = re.compile(r"(?:\bstop(?:s|ping)?\b|\bcap(?:ped|s)?\b|\blimit\b|\buntil
                     r"\bspawn(?:ing)?\b|\blaunch(?:ing)?\b|\bstart(?:ing)?\b|\bfan out\b|\bonly\b|\buse\b|"
                     r"≥|≤|>=|<=|(?<![-=])>|<(?![-=]))[^.\n]{0,24}$", re.I)
 # "replace every 99% with 100%", "not 99%", "instead of 99%": naming the wrong number to undo it is fine
-RX_UNDO = re.compile(r"(?:\breplace\b|\binstead of\b|\bnot\b|\bnever\b|\bno longer\b|\bwas\b|\bwrong\b|\bfrom\b|"
-                     r"\bremove\b|\bdrop\b)[^.\n]{0,24}$", re.I)
+RX_UNDO = re.compile(r"(?:\breplac(?:e|es|ed|ing)\b|\binstead of\b|\bnot\b|\bnever\b|\bno longer\b|\bwas\b|\bwrong\b|"
+                     r"\bfrom\b|\bremove\b|\bdrop(?:s|ped)?\b|\bignor(?:e|es|ed|ing)\b)[^.\n]{0,24}$", re.I)
+# Kevin negating his own earlier number ("ignore 15%", "drop the 15%", "instead of 99%") (T0 N120). Narrower than
+# RX_UNDO: "not"/"from"/"was" are too common in his asks ("do not stop until 100%"). It only voids the first number
+# after the word: in "replace 99% with 100%" the 100% stays his.
+RX_OWNER_UNDO = re.compile(r"(?:\bignor(?:e|ing)\b|\bdrop(?:ped)?\b|\breplac(?:e|ing)\b|\binstead of\b|\bforget\b|"
+                           r"\bscrap\b|\bno longer\b)[^.\n\d%]{0,24}$", re.I)
+# Limit role of a number (T0 N99): Kevin's "hard limit at 3%" is not changed by a separate "RECLAIM (10%)" or
+# "RESUME (6%)" tier. The nearest role word before the number on its line decides; a key name counts too.
+_ROLES = (("warn", r"warn(?:ing|s)?|soft|alert(?:s|ing)?|notify|nudge|early|reclaim(?:s|ing)?|clean ?up"),
+          ("resume", r"resum(?:e|es|ed|ing)|recover(?:s|y|ed)?|unpause|lift(?:s|ed)?|clear(?:s|ed)?|back (?:to|above)"),
+          ("hard", r"hard|stop(?:s|ped|ping)?|estop|halt(?:s|ed)?|pause(?:s|d)?|kill(?:s|ed)?|floor|ceiling|caps?|"
+                   r"capped|abort(?:s|ed)?|freeze"))
+RX_ROLE = re.compile("|".join(rf"(?P<{n}>\b(?:{rx})\b)" for n, rx in _ROLES), re.I)
+ROLE_WINDOW = 48
 _STOP = {"the", "a", "an", "and", "or", "to", "of", "on", "in", "at", "for", "with", "by", "is", "it", "this", "that",
          "i", "i'll", "you", "we", "let's", "lets", "just", "now", "tho", "for", "my", "your", "be", "get", "use",
          "stop", "then", "until", "up", "so", "do", "don't", "not", "no", "wtf", "me", "all", "every", "each", "once",
@@ -79,6 +92,7 @@ class Q:
     said: str
     subject: frozenset
     setting: bool = True
+    role: str | None = None  # hard / warn / resume, or None (no role word before it)
 
 
 def _words_to_num(s: str) -> float | None:
@@ -125,6 +139,21 @@ def _quoted(text: str, start: int) -> bool:
     return line.count('"') % 2 == 1 or line.count("“") > line.count("”")
 
 
+def _role(text: str, start: int, key_name: str = "") -> str | None:
+    """Limit role of the number at start: the last role word before it on its line (or in its key name)."""
+    lo = max(text.rfind("\n", 0, start) + 1, start - ROLE_WINDOW)
+    hits = list(RX_ROLE.finditer(text[lo:start].replace("_", " ")))
+    hits += list(RX_ROLE.finditer(key_name.replace("_", " ")))
+    return hits[-1].lastgroup if hits else None
+
+
+def _same_role(o: Q, q: Q) -> bool:
+    """A number with no role word is a limit (hard), his and ours. A warn or resume tier is only compared to the
+    same tier: his "back above 15%" (resume) does not pin an unlabelled "<10%", and our RECLAIM (10%) does not
+    change his "hard limit at 3%"."""
+    return (q.role or "hard") == (o.role or "hard")
+
+
 def quantities(text: str, settings_only: bool, owner: bool = False) -> list[Q]:
     out: list[Q] = []
     if not text:
@@ -138,6 +167,8 @@ def quantities(text: str, settings_only: bool, owner: bool = False) -> list[Q]:
         if v is None:
             return
         before = text[max(0, start - 60):start]
+        if owner and RX_OWNER_UNDO.search(before):
+            return  # he voided this number himself ("ignore 15%"): it is not his number any more
         setting = key or bool(RX_SET.search(before))
         if RX_UNDO.search(before) or (not key and _quoted(text, start)):
             setting = False
@@ -145,7 +176,7 @@ def quantities(text: str, settings_only: bool, owner: bool = False) -> list[Q]:
             return
         seen.add((start, end))
         subj = _subject(text, start, end, OWNER_WINDOW, sentence=True) if owner else _subject(text, start, end)
-        out.append(Q(v, unit, m.group(0).strip(), subj, setting))
+        out.append(Q(v, unit, m.group(0).strip(), subj, setting, _role(text, start, m.group(1) if key else "")))
 
     for m in RX_KEY.finditer(text):
         k = m.group(2).lower()
@@ -195,8 +226,32 @@ def _same_subject(common: frozenset) -> bool:
     return len(common) >= 2 or any(t in ENTITIES or any(c.isdigit() for c in t) for t in common)
 
 
+def voided(text: str) -> set[tuple[str, float]]:
+    """(unit, value) pairs the owner voids in this message ("ignore 15%", "drop the 15% floor")."""
+    text, out = text or "", set()
+    hits = [(m, "%") for m in RX_PCT.finditer(text)]
+    hits += [(m, _COUNT_UNITS[m.group(2).lower().rstrip("s") if m.group(2).lower() != "retries" else "retries"])
+             for m in RX_COUNT.finditer(text)]
+    for m, unit in hits:
+        v = _words_to_num(m.group(1))
+        if v is not None and RX_OWNER_UNDO.search(text[max(0, m.start() - 60):m.start()]):
+            out.add((unit, v))
+    return out
+
+
+def owner_quantities(owner_msgs: list[str]) -> list[Q]:
+    """His numbers, oldest message first. A number he voids later ("ignore 15%") drops his earlier mentions of it;
+    saying it again after that pins it again."""
+    owner: list[Q] = []
+    for m in owner_msgs:
+        gone = voided(m)
+        owner = [o for o in owner if (o.unit, o.value) not in gone]
+        owner += quantities(m, settings_only=False, owner=True)
+    return owner
+
+
 def conflicts(owner_msgs: list[str], outgoing: str, prior: str = "") -> list[tuple[Q, Q]]:
-    owner = [q for m in owner_msgs for q in quantities(m, settings_only=False, owner=True)]
+    owner = owner_quantities(owner_msgs)
     if not owner:
         return []
     old = {(q.unit, q.value) for q in quantities(prior, settings_only=False)}
@@ -204,21 +259,49 @@ def conflicts(owner_msgs: list[str], outgoing: str, prior: str = "") -> list[tup
     for q in quantities(_strip_carried(outgoing), settings_only=True):
         if (q.unit, q.value) in old:
             continue
-        near = [o for o in owner if o.unit == q.unit and _same_subject(o.subject & q.subject)]
+        near = [o for o in owner if o.unit == q.unit and _same_role(o, q) and _same_subject(o.subject & q.subject)]
         if near and all(o.value != q.value for o in near):
             bad.append((max(near, key=lambda o: len(o.subject & q.subject)), q))
     return bad
 
 
-def check(tool_name: str, args: Any, session_id: str) -> dict | None:
-    """pre_tool_call: a block directive when outgoing text changes one of the owner's numbers, else None."""
+MODES = ("block", "warn")
+DEFAULT_MODE = "warn"
+
+
+def mode_of(value: Any) -> str:
+    """numlock_mode from config: block | warn; anything else is the default."""
+    v = str(value or "").strip().lower()
+    return v if v in MODES else DEFAULT_MODE
+
+
+def _find(tool_name: str, args: Any, session_id: str) -> list[tuple[Q, Q]]:
     if tool_name not in TOOLS or not isinstance(args, dict) or not session_id:
-        return None
+        return []
     msgs = [m["text"] for m in verbatim.recall(session_id)]
     if not msgs:
-        return None
+        return []
     text, prior = _outgoing(tool_name, args)
-    bad = conflicts(msgs, text, prior)
+    return conflicts(msgs, text, prior)
+
+
+def warning(tool_name: str, args: Any, session_id: str) -> str | None:
+    """warn mode (transform_tool_result): one line appended to the tool's result, or None."""
+    bad = _find(tool_name, args, session_id)
+    if not bad:
+        return None
+    o, q = bad[0]
+    more = f" (+{len(bad) - 1} more)" if len(bad) > 1 else ""
+    return (f"[aodl number lock, warn] Kevin said {_fmt(o)}; this writes {_fmt(q)}{more}. His words: \"{o.said}\"; "
+            f"yours: \"{q.said}\". If you changed his number, put his number back or ask him.")
+
+
+def check(tool_name: str, args: Any, session_id: str, mode: str = "block") -> dict | None:
+    """pre_tool_call: in block mode, a block directive when outgoing text changes one of the owner's numbers.
+    In warn mode nothing happens before the call (warning() decorates the result instead). None = let it through."""
+    if mode_of(mode) != "block":
+        return None
+    bad = _find(tool_name, args, session_id)
     if not bad:
         return None
     o, q = bad[0]

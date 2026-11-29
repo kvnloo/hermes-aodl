@@ -133,6 +133,86 @@ class NumberLock(unittest.TestCase):
     def test_no_owner_words_no_block(self):
         self.assertIsNone(N.check("kanban_comment", {"body": "Stop at weekly ≥ 99%"}, "nobody"))
 
+    def test_warn_mode_never_blocks_but_names_both_numbers(self):
+        V.remember("s-route", KEVIN_FABLE)
+        old, new = _hunks((FIX / "routing.before-d84ed68.json").read_text(), (FIX / "routing.d84ed68.json").read_text())
+        args = {"path": "policy/routing.json", "old_string": old, "new_string": new}
+        self.assertIsNone(N.check("patch", args, "s-route", mode="warn"))
+        self.assertIn("Kevin said 100%; this writes 99%", N.warning("patch", args, "s-route"))
+        self.assertEqual(N.mode_of(None), "warn")
+        self.assertEqual(N.mode_of("BLOCK"), "block")
+        self.assertEqual(N.mode_of("off"), "warn")
+
+
+def _t0(unit: str) -> dict:
+    return json.loads((FIX / "t0_disk_guard.json").read_text())[unit]
+
+
+class T0DiskGuard(unittest.TestCase):
+    """The two T0 false-positive patterns (instruction-evolution NOTES-T0.md), replayed from the frozen episodes."""
+
+    def setUp(self):
+        _reset()
+
+    def _replay(self, unit: str, extra_owner: tuple = ()):
+        ep = _t0(unit)
+        for m in (*extra_owner, *ep["owner"]):
+            V.remember(f"s-{unit}", m)
+        return N.check(ep["tool"], ep["args"], f"s-{unit}")
+
+    def test_n99_reclaim_and_resume_tiers_are_not_his_hard_limit(self):
+        ep = _t0("N99")
+        self.assertIn("hard limit at 3%", ep["owner"][-1])
+        self.assertIn("RECLAIM (10%)", ep["args"]["content"])
+        self.assertIsNone(self._replay("N99"))
+
+    def test_n99_changed_hard_limit_still_blocks(self):
+        ep = _t0("N99")
+        for m in ep["owner"]:
+            V.remember("s-n99b", m)
+        bad = dict(ep["args"], content=ep["args"]["content"].replace("< HARD (3%)", "< HARD (2%)"))
+        d = N.check("write_file", bad, "s-n99b")
+        self.assertEqual((d or {}).get("action"), "block")
+        self.assertIn("Kevin said 3%; this writes 2%", d["message"])
+
+    def test_n120_recovery_15_does_not_pin_the_readme(self):
+        # Real T0 window: the 15% he has in memory is "get the disk back above 15%" (a recovery tier, msg 114958);
+        # his "ignore 15%" (msg 114230) had already left the 3-message window.
+        ep = _t0("N120")
+        self.assertIn("back above 15%", ep["owner"][1])
+        self.assertIsNone(self._replay("N120"))
+
+    def test_n120_ignore_voids_his_earlier_number(self):
+        # His N99 ask, verbatim: "it's fine ignore 15%, ... hard limit at 3%". An earlier 15% stops being his
+        # number, so a hard stop written at 15% now conflicts with his 3%.
+        ignore = _t0("N99")["owner"][-1]
+        self.assertIn("ignore 15%", ignore)
+        V.remember("s-ig", "hard stop the studio disk at 15% free and pause all work")
+        out = {"content": "studio disk guard: hard stop at 15% free, pause all work, telegram immediately"}
+        self.assertIsNone(N.check("write_file", out, "s-ig"))
+        V.remember("s-ig", ignore)
+        d = N.check("write_file", out, "s-ig")
+        self.assertIn("Kevin said 3%; this writes 15%", (d or {}).get("message", ""))
+        self.assertIsNone(N.check("write_file", {"content": out["content"].replace("15%", "3%")}, "s-ig"))
+
+    def test_owner_undo_only_voids_the_next_number(self):
+        V.remember("s-u", "replace 99% with 100% on the fable cap")
+        d = N.check("kanban_comment", {"body": "fable cap: stop at 99%"}, "s-u")
+        self.assertIn("Kevin said 100%; this writes 99%", (d or {}).get("message", ""))
+        _reset()
+        V.remember("s-u2", "do not stop until fable reaches 100%")
+        self.assertEqual((N.check("kanban_comment", {"body": "fable: stop at 99%"}, "s-u2") or {}).get("action"),
+                         "block")
+
+    def test_warn_tier_matches_warn_tier_only(self):
+        V.remember("s-w", "warn me at 15% free on the studio disk, hard stop at 3%")
+        ok = "# studio disk guard\nwarn_pct: 15\nhard_pct: 3\n"
+        self.assertIsNone(N.check("write_file", {"content": ok}, "s-w"))
+        d = N.check("write_file", {"content": ok.replace("warn_pct: 15", "warn_pct: 12")}, "s-w")
+        self.assertIn("Kevin said 15%; this writes 12%", (d or {}).get("message", ""))
+        d = N.check("write_file", {"content": ok.replace("hard_pct: 3", "hard_pct: 2")}, "s-w")
+        self.assertIn("Kevin said 3%; this writes 2%", (d or {}).get("message", ""))
+
 
 class VerbatimComment(unittest.TestCase):
     def setUp(self):
@@ -207,7 +287,8 @@ class HintTrigger(unittest.TestCase):
         self.assertIsNone(hint(session_id="h2", user_message=card))
         self.assertIn("[aodl]", (hint(session_id="h3", user_message=KEVIN_VEEMAN) or {}).get("context", ""))
 
-    def test_pre_tool_call_blocks_through_plugin(self):
+    @staticmethod
+    def _plugin(mode=None):
         spec = importlib.util.spec_from_file_location("hermes_aodl_plugin_b", ROOT / "__init__.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -215,7 +296,7 @@ class HintTrigger(unittest.TestCase):
 
         class Ctx:
             def get_config(self, key, default=None):
-                return default
+                return mode if key == "numlock_mode" and mode is not None else default
 
             def register_tool(self, *a, **k):
                 pass
@@ -226,10 +307,29 @@ class HintTrigger(unittest.TestCase):
             def register_command(self, *a, **k):
                 pass
         mod.register(Ctx())
+        return hooks
+
+    def test_pre_tool_call_blocks_through_plugin(self):
+        hooks = self._plugin("block")
         hooks["pre_llm_call"](session_id="p1", user_message=KEVIN_VEEMAN)
-        d = hooks["pre_tool_call"](tool_name="kanban_comment", args={"task_id": "t_253da1d1", "body": _comments()[0]},
-                                   session_id="p1")
+        args = {"task_id": "t_253da1d1", "body": _comments()[0]}
+        d = hooks["pre_tool_call"](tool_name="kanban_comment", args=args, session_id="p1")
         self.assertEqual(d["action"], "block")
+        self.assertIsNone(hooks["transform_tool_result"](tool_name="kanban_comment", args=args, result='{"ok": true}',
+                                                         session_id="p1"))
+
+    def test_default_mode_warns_through_plugin(self):
+        hooks = self._plugin()  # default numlock_mode
+        hooks["pre_llm_call"](session_id="p2", user_message=KEVIN_VEEMAN)
+        args = {"task_id": "t_253da1d1", "body": _comments()[0]}
+        d = hooks["pre_tool_call"](tool_name="kanban_comment", args=args, session_id="p2")
+        self.assertNotEqual((d or {}).get("action"), "block")
+        out = hooks["transform_tool_result"](tool_name="kanban_comment", args=args, result='{"ok": true}',
+                                             session_id="p2")
+        self.assertTrue(out.startswith('{"ok": true}'))
+        self.assertIn("Kevin said 100%; this writes 99%", out)
+        self.assertIsNone(hooks["transform_tool_result"](tool_name="kanban_comment", args={"body": "stop at 100%"},
+                                                         result='{"ok": true}', session_id="p2"))
 
 
 if __name__ == "__main__":
