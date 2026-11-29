@@ -14,8 +14,7 @@ from aodl_flow import contract, patterns  # noqa: E402
 from aodl_flow.parse import has_orchestration_signal, parse  # noqa: E402
 
 ROOT = contract.find_aodl_root()
-if not ROOT:
-    sys.exit("AODL checkout not found: clone https://github.com/kvnloo/aodl and set AODL_ROOT")
+
 
 
 def test_every_pattern_validates_and_compiles():

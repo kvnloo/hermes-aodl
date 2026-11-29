@@ -9,7 +9,7 @@ across the repos"*, *"dream loop the intro"*. The plugin:
 1. parses the agent count, pattern, model family and expected outcome from your words;
 2. builds an AODL (wire id `hotl-0.2`) intent graph for one of 10 orchestration patterns;
 3. validates it with AODL's own fail-closed validator and compiles it with AODL's Hermes dry-run compiler
-   (nothing is re-implemented here; an invalid contract never runs);
+   (the checked-in copy comes from AODL; an invalid contract never runs);
 4. decides where you have a say: **taste** calls get 2-3 rendered variants to pick from, **irreversible** steps
    (delete, publish, pay, deploy) get one batched yes/no, everything else runs without questions;
 5. dispatches the work as Hermes kanban cards (or, with [z0live](https://github.com/kvnloo/z0live), as live
@@ -37,13 +37,14 @@ Every contract is checked against AODL's join table (`encodings/ir-map.json`): i
 ## Install
 
 ```bash
-git clone https://github.com/kvnloo/aodl ~/aodl            # the spec: validator + Hermes compiler
 git clone https://github.com/kvnloo/hermes-aodl ~/.hermes/plugins/aodl
 hermes plugins enable aodl
 ```
 
-The AODL checkout is found via `plugins.entries.aodl.aodl_root`, `$AODL_ROOT`, or one of `~/aodl`,
-`~/src/aodl`, `~/code/aodl`, `~/workspace/repos/aodl`, `~/workspace/aodl`.
+No second checkout is needed. The plugin bundles the [pinned AODL compiler inputs](aodl_flow/_spec/README.md).
+To use a different trusted AODL checkout, set `plugins.entries.aodl.aodl_root` or `$AODL_ROOT`.
+These overrides execute Python from that checkout; never point them at an untrusted directory.
+An invalid explicit override does not fall back to the bundled compiler.
 
 ## Use
 
@@ -66,7 +67,7 @@ candidate pick control) are written next to each contract.
 
 | Key (`plugins.entries.aodl`) | Default | Meaning |
 |---|---|---|
-| `aodl_root` | auto | kvnloo/aodl checkout |
+| `aodl_root` | `$AODL_ROOT` or bundled | trusted AODL checkout override |
 | `assignee` | the running profile | profile that works kanban cards |
 | `tv_base` | `http://127.0.0.1:8793` | optional z0live-tv server |
 | `auto_show` | `true` | push contracts to the TV when it answers |
@@ -80,8 +81,9 @@ More: [docs/GUIDE.md](docs/GUIDE.md).
 ## Tests
 
 ```bash
-AODL_ROOT=~/aodl python3 tests/test_core.py
-AODL_ROOT=~/aodl python3 tests/test_plugin.py
+python3 tests/test_core.py
+python3 tests/test_bundled_spec.py
+python3 tests/test_plugin.py
 hermes plugins validate .
 ```
 
@@ -91,7 +93,7 @@ state in disposable scratch. If provisioning an environment, keep `UV_CACHE_DIR`
 in a persistent cache outside test scratch.
 
 ```bash
-AODL_ROOT=~/aodl HERMES_AGENT_ROOT=~/hermes-agent \
+HERMES_AGENT_ROOT=~/hermes-agent \
   /path/to/hermes-venv/bin/python -B tests/test_kanban_gate_leak.py
 ```
 

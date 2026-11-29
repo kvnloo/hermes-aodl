@@ -31,7 +31,7 @@ def test_kanban_gate_leaves_scratch_empty():
         home = Path(tmp) / "empty-home"
         home.mkdir()
         bad_env = dict(env, HOME=str(home), USERPROFILE=str(home), HERMES_AGENT_ROOT=str(agent))
-        bad_env.pop("AODL_ROOT", None)
+        bad_env["AODL_ROOT"] = str(home / "missing")
         result = run_and_check_scratch(bad_env)
         assert result.returncode == 1 and "AODL checkout not found" in result.stderr, (
             result.stdout + result.stderr
