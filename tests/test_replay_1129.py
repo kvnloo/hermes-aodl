@@ -138,6 +138,30 @@ class RealAsksStillWork(unittest.TestCase):
                 self.assertEqual(r.pattern, pid, (text, r.pattern_said))
             self.assertTrue(has_orchestration_signal(text), text)
 
+    def test_evaluative_and_need_forms_still_count(self):
+        # review round 2: RX_MUSING read these requests as musing; each worked on ee810e5
+        cases = [
+            ("would be great if you ran 3 agents on this", 3, None),
+            ("it would be nice to have a critic loop on the readme", None, "critic_loop"),
+            ("would be awesome to fan out 5 agents", 5, "fanout"),
+            ("might as well run 5 agents on it", 5, None),
+            ("we might need 3 agents for this", 3, None),
+            ("could have 3 agents look at the disk history", 3, None),
+        ]
+        for text, n, pid in cases:
+            r = parse(text)
+            if n is not None:
+                self.assertEqual(r.agents, n, (text, r.said))
+            if pid is not None:
+                self.assertEqual(r.pattern, pid, (text, r.pattern_said))
+            self.assertTrue(has_orchestration_signal(text), text)
+
+    def test_perfect_tense_modal_is_still_musing(self):
+        for text in ("I could have run 3 agents on it", "we would have been fine with 5 agents",
+                     "it may have iterated with a critic"):
+            self.assertFalse(has_orchestration_signal(text), text)
+            self.assertIsNone(parse(text).agents, text)
+
     def test_musing_clause_is_dropped_but_its_sentence_is_kept(self):
         t = "run 3 agents on the disk history, though pi might be better for a hundred agents"
         self.assertEqual(parse(t).agents, 3)
