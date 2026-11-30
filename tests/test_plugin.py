@@ -52,7 +52,8 @@ def main():
     # Scoped scratch: removed on exit whether the assertions pass or fail.
     with tempfile.TemporaryDirectory(prefix="aodl-plugin-test-") as tmp:
         TMP = Path(tmp)
-        os.environ.update({"AODL_FLOW_HOME": str(TMP / "store"), "Z0LIVE_CONDUCTOR": str(TMP / "cond"),
+        os.environ.update({"AODL_FLOW_HOME": str(TMP / "store"), "AODL_FLOW_STATE": str(TMP / "state"),
+                           "AODL_ROUTING_LIVE": str(TMP / "live.json"), "Z0LIVE_CONDUCTOR": str(TMP / "cond"),
                            "Z0LIVE_TV_ARTIFACTS": str(TMP / "arts"), "Z0LIVE_TV_BASE": "http://127.0.0.1:9",
                            "AODL_DREAM_ROOT": str(TMP / "dreamroot")})
         os.environ.pop("Z0LIVE_LANE_WORKER", None)
