@@ -40,7 +40,8 @@ from aodl_flow.parse import has_orchestration_signal  # noqa: E402
 
 log = logging.getLogger(__name__)
 TOOLSET = "aodl"
-DEFAULTS = {"aodl_root": "", "assignee": "", "tv_base": surfaces.TV_BASE, "auto_show": True}
+DEFAULTS = {"aodl_root": "", "assignee": "", "tv_base": surfaces.TV_BASE, "auto_show": True,
+            "numlock_mode": numlock.DEFAULT_MODE}
 
 
 def _this_profile() -> str:
@@ -257,12 +258,16 @@ def register(ctx) -> None:
                       description="Show a round's variants on TV + phone", emoji="🖼️")
     ctx.register_tool(name="aodl_patterns", toolset=TOOLSET, schema=PATTERNS_SCHEMA, handler=pats,
                       description="Orchestration patterns in plain words", emoji="📚")
+    def numlock_mode() -> str:
+        return numlock.mode_of(cfg("numlock_mode"))
+
     def carry(tool_name: str = "", args: Any = None, session_id: str = "", **_kw):
-        """Number lock first (numlock.py: blocks a write that changes the owner's number), then verbatim carry
-        (verbatim.py: hand-offs carry the owner's exact words). One hook, one directive: block wins."""
+        """Number lock first (numlock.py: in block mode, refuses a write that changes the owner's number), then
+        verbatim carry (verbatim.py: hand-offs carry the owner's exact words). One hook, one directive: block wins.
+        In warn mode the lock acts in numlock_warn (transform_tool_result) instead."""
         a = args if isinstance(args, dict) else {}
         try:
-            d = numlock.check(tool_name, a, session_id)
+            d = numlock.check(tool_name, a, session_id, mode=numlock_mode())
             if d:
                 log.info("aodl number lock blocked %s: %s", tool_name, d["message"][:160])
                 return d
@@ -274,8 +279,23 @@ def register(ctx) -> None:
             log.debug("aodl verbatim carry failed", exc_info=True)
             return None
 
+    def numlock_warn(tool_name: str = "", args: Any = None, result: Any = None, session_id: str = "", **_kw):
+        """warn mode: the write ran; append "Kevin said X; this writes Y" to its result (None = unchanged)."""
+        if numlock_mode() != "warn" or not isinstance(result, str):
+            return None
+        try:
+            w = numlock.warning(tool_name, args if isinstance(args, dict) else {}, session_id)
+        except Exception:  # noqa: BLE001 - a broken check must not break the tool result
+            log.warning("aodl number lock (warn) failed", exc_info=True)
+            return None
+        if not w:
+            return None
+        log.info("aodl number lock warned %s: %s", tool_name, w[:160])
+        return result + "\n\n" + w
+
     ctx.register_hook("pre_llm_call", hint)
     ctx.register_hook("pre_tool_call", carry)
+    ctx.register_hook("transform_tool_result", numlock_warn)
     ctx.register_command("aodl", handler=command,
                          description="Run a request as an AODL contract ('best of 3 on X', 'swarm of 5 on Y', "
                                      "'dream loop Z'); bare = status; 'plan …' = preview",
