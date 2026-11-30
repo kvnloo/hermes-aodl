@@ -196,7 +196,8 @@ def _topo(tasks: list[dict]) -> list[dict]:
 def sync(c: dict) -> dict:
     """Bind the conductor ask id and refresh lane states. Cheap: tail of events.jsonl + state.json."""
     d = c.get("dispatch") or {}
-    if d.get("target") != "conductor":
+    # cancelled is final: finished lanes must not reopen it as "awaiting-operator" (a short "A" would bind to it)
+    if d.get("target") != "conductor" or c.get("status") == "cancelled":
         return c
     tag = f"[aodl:{c['id']}]"
     if not d.get("ask"):

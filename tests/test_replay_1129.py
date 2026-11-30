@@ -19,7 +19,7 @@ from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="aodl-replay1129-"))
 os.environ.update({"AODL_FLOW_STATE": str(TMP / "state"), "AODL_FLOW_HOME": str(TMP / "store"),
-                   "AODL_ROUTING_LIVE": str(TMP / "live.json")})
+                   "AODL_ROUTING_LIVE": str(TMP / "live.json"), "Z0LIVE_CONDUCTOR": str(TMP / "cond")})
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -55,6 +55,24 @@ class ResearchAskIsNotATasteLoop(unittest.TestCase):
         c = K.build(KEVIN, aodl_root=AODL_ROOT)
         self.assertNotIn(c["pattern"], ("critic_loop", "dream_loop"), c["why"])
         self.assertFalse(c["say"]["taste"], c["say"]["why"])
+
+
+class CancelledContractStaysCancelled(unittest.TestCase):
+    """c1129-203857 was misread, so it is cancelled. Its conductor lanes finished; a sync must not turn it back into
+    'awaiting-operator' (its say.taste is true), or Kevin's next short 'A' would be routed as a pick on it."""
+
+    @unittest.skipUnless(AODL_ROOT, "AODL checkout not found")
+    def test_sync_keeps_cancelled(self):
+        import json
+        from aodl_flow import dispatch
+        c = K.build("dream loop the TV home view, I wanna pick", aodl_root=AODL_ROOT)
+        c.update(status="cancelled", dispatch={"target": "conductor", "ask": None})
+        cond = Path(os.environ["Z0LIVE_CONDUCTOR"])
+        cond.mkdir(parents=True, exist_ok=True)
+        (cond / "events.jsonl").write_text(json.dumps({"ev": "ask.received", "ask": "x-1",
+                                                       "text": f"[aodl:{c['id']}] ..."}) + "\n")
+        (cond / "state.json").write_text(json.dumps({"asks": [{"id": "x-1", "lanes": [{"state": "done"}] * 4}]}))
+        self.assertEqual(dispatch.sync(c)["status"], "cancelled")
 
 
 class RealAsksStillWork(unittest.TestCase):
