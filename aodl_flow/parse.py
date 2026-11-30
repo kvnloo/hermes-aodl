@@ -69,9 +69,18 @@ SHORT_WORDS = 30
 # its musing form: "might <verb>" (not "might want to"), or "may/could/would (not) be/have/seem ...". Request forms
 # keep their counts: "I would like 3 agents", "could we run 5", "you may use 4", "spawn 5 agents, it would be faster".
 RX_HYPOTHETICAL = re.compile(r"\b(?:suppose|imagine|hypothetical(?:ly)?|in theory|let'?s say|what if)\b", re.I)
-RX_MUSING = re.compile(r"\bmight(?:n'?t)?\b(?!\s+(?:want|wanna)\b)|"
-                       r"\b(?:may|could|would)(?:n'?t)?\s+(?:not\s+|never\s+|also\s+|even\s+|just\s+|really\s+|"
-                       r"probably\s+|actually\s+)*(?:be|have|seem|become|end up)\b", re.I)
+# Review round 2: also requests, not musing: "might as well / might need", evaluative "would be great/nice to ...",
+# and "could have 3 agents look" ("have" + object). "have" is musing only as a perfect: "could have been/done/tried".
+_ADV = r"(?:not|never|also|even|just|really|probably|actually|so|very|super|pretty|honestly)\s+"
+_EVAL = (r"(?:great|nice|awesome|cool|good|helpful|ideal|dope|sick|amazing|perfect|lovely|fantastic|useful|best|"
+         r"smart|wise|better\s+(?:if|to))\b")
+_NOT_PARTICIPLE = r"(?!(?:\w*teen|ten|seven|eleven|dozen|even|often|open|token|screen|kitchen|garden|children)\b)"
+RX_MUSING = re.compile(r"\bmight(?:n'?t)?\b(?!\s+(?:want|wanna|need|as\s+well)\b)|"
+                       rf"\b(?:may|could|would)(?:n'?t)?\s+(?:{_ADV})*"
+                       rf"(?:be\b(?!\s+(?:{_ADV})*{_EVAL})|"
+                       rf"have\s+(?:{_ADV})*{_NOT_PARTICIPLE}(?:been|done|gone|had|run|made|got|come|put|set|kept|left|found|"
+                       r"thought|said|built|sent|spent|went|\w+ed|\w+en)\b|"
+                       r"seem\b|become\b|end up\b)", re.I)
 RX_CLAUSE_SPLIT = re.compile(r"[,;:]|\s+(?=(?:but|because|since|so|though|although|whereas)\b)", re.I)
 RX_SENT = re.compile(r"[^.!?\n]+")
 
