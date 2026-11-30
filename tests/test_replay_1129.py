@@ -156,6 +156,30 @@ class RealAsksStillWork(unittest.TestCase):
                 self.assertEqual(r.pattern, pid, (text, r.pattern_said))
             self.assertTrue(has_orchestration_signal(text), text)
 
+    def test_might_plus_plain_verb_is_a_proposal(self):
+        # review round 3: "might <verb>" is a proposal; only might be/have+participle/seem is musing
+        cases = [
+            ("we might run 5 agents on it", 5, None),
+            ("we might fan out 3 agents to check the logs", 3, "fanout"),
+            ("you might run 3 agents in parallel", 3, "fanout"),
+            ("I might use a critic loop here", None, "critic_loop"),
+            ("maybe we might spawn 4 agents tonight", 4, None),
+            ("we might try 3 agents first", 3, None),
+        ]
+        for text, n, pid in cases:
+            r = parse(text)
+            if n is not None:
+                self.assertEqual(r.agents, n, (text, r.said))
+            if pid is not None:
+                self.assertEqual(r.pattern, pid, (text, r.pattern_said))
+            self.assertTrue(has_orchestration_signal(text), text)
+
+    def test_might_musing_shapes_are_dropped(self):
+        for text in ("it might be better suited for running a hundred agents",
+                     "I might have continued to iterate on it", "a swarm might seem faster with 5 agents"):
+            self.assertFalse(has_orchestration_signal(text), text)
+            self.assertIsNone(parse(text).agents, text)
+
     def test_perfect_tense_modal_is_still_musing(self):
         for text in ("I could have run 3 agents on it", "we would have been fine with 5 agents",
                      "it may have iterated with a critic"):
