@@ -73,7 +73,10 @@ RX_HYPOTHETICAL = re.compile(r"\b(?:suppose|imagine|hypothetical(?:ly)?|in theor
 # and "could have 3 agents look" ("have" + object). "have" is musing only as a perfect: "could have been/done/tried".
 _ADV = r"(?:not|never|also|even|just|really|probably|actually|so|very|super|pretty|honestly)\s+"
 _EVAL = (r"(?:great|nice|awesome|cool|good|helpful|ideal|dope|sick|amazing|perfect|lovely|fantastic|useful|best|"
-         r"smart|wise|better\s+(?:if|to))\b")
+         r"smart|wise|sensible|reasonable|worth(?:while|\s+it)?|better\s+(?:if|to)|"
+         r"an?\s+(?:good|great|nice|smart|better|safe|solid|decent|reasonable|sensible|wise)\s+"
+         r"(?:idea|move|call|plan|option|bet|start))\b")
+# Review round 4: "might be worth running 3 agents" / "may be a good idea to run 3" are soft proposals, not musing.
 _NOT_PARTICIPLE = r"(?!(?:\w*teen|ten|seven|eleven|dozen|even|often|open|token|screen|kitchen|garden|children)\b)"
 # Review round 3: "might" has the same musing shape as may/could/would ("we might run 5 agents" is a proposal).
 RX_MUSING = re.compile(rf"\b(?:might|may|could|would)(?:n'?t)?\s+(?:{_ADV})*"
