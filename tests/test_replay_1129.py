@@ -118,6 +118,36 @@ class RealAsksStillWork(unittest.TestCase):
             r = parse(KEVIN + "\n\n" + sentence)
             self.assertEqual(r.pattern, pid, (sentence, r.pattern_said))
 
+    def test_modal_request_forms_still_count(self):
+        # review round 1: a first narrowing dropped every sentence with might/may/could/would; each worked on ee810e5
+        cases = [
+            ("I would like 3 agents on this", 3, None),
+            ("could we run 5 agents on the disk history", 5, None),
+            ("you may use 4 agents for this", 4, None),
+            ("spawn 5 agents, it would be faster", 5, None),
+            ("we could fan out 3 agents to analyze bug timing against fix speed", 3, "fanout"),
+            ("run a critic loop on the readme, it might take a while", None, "critic_loop"),
+            ("iterate on the readme with a critic until it is tight, it could take a while", None, "critic_loop"),
+            ("would love a swarm on this", None, "fanout"),
+        ]
+        for text, n, pid in cases:
+            r = parse(text)
+            if n is not None:
+                self.assertEqual(r.agents, n, (text, r.said))
+            if pid is not None:
+                self.assertEqual(r.pattern, pid, (text, r.pattern_said))
+            self.assertTrue(has_orchestration_signal(text), text)
+
+    def test_musing_clause_is_dropped_but_its_sentence_is_kept(self):
+        t = "run 3 agents on the disk history, though pi might be better for a hundred agents"
+        self.assertEqual(parse(t).agents, 3)
+        self.assertFalse(parse("it might not be very good at managing swarms").pattern)
+
+    def test_feedback_loop_goal_does_not_fire_the_hook(self):
+        # verbatim 20261129_201812: the broad modal rule hid this; the hook must neutralise named surfaces like parse
+        t = KEVIN + "\n\nBecause any latency improvements that we can make to tighten the feedback loop would help, so much"
+        self.assertFalse(has_orchestration_signal(t))
+
     def test_short_taste_ask_is_still_taste(self):
         self.assertEqual(parse("make the dash widget look less cluttered").taste, "ui")
         self.assertEqual(parse("redo the home ux, I wanna pick").taste, "ui")
