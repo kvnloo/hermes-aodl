@@ -55,9 +55,18 @@ TASTE = {
 }
 RX_AESTHETIC = re.compile(r"\b(look(?:s|ing)?|feel(?:s)?|pretty|ugly|clean(?:er)?|clutter(?:ed)?|vibe|style|"
                           r"beautiful|gorgeous|polish(?:ed)?|sleek|minimal|bold|warm|taste|aesthetic|redo the|"
-                          r"less \w+|more \w+)\b", re.I)
+                          r"(?:less|more) (?!\w+ly\b)\w+)\b", re.I)  # "more thoroughly" is not a style cue
 RX_PICK = re.compile(r"\b(i(?:'ll| will| wanna| want to)? (?:pick|choose|decide)|let me (?:pick|choose|see)|"
                      r"show me (?:options|variants|a few)|my call|i want a say)\b", re.I)
+# "the taste canvas/board/atlas" names an app, not a taste call (11-29: a 5-lane build was misread as a 3-variant dream loop)
+# "tighten the feedback loop" / "north star goals" are goals, not pattern names (loop -> critic, star -> supervisor)
+RX_NAMED_SURFACE = re.compile(r"\btaste[- ](?:canvas|board|atlas|app|surface|view|skill)s?\b|"
+                              r"\bfeedback[- ]loops?\b|\bnorth[- ]stars?\b", re.I)
+
+
+def _neutral(m: re.Match) -> str:
+    s = m.group(0).lower()
+    return "app" if s.startswith("taste") else s.replace(" ", "").replace("-", "")
 RX_HANDSOFF = re.compile(r"\b(you (?:decide|pick|choose)|don'?t ask|no questions|just do it|your call)\b", re.I)
 
 
@@ -85,7 +94,7 @@ def _word_hit(text: str, word: str) -> bool:
 
 def parse(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None) -> Request:
     r = Request(text=text.strip())
-    t = r.text
+    t = RX_NAMED_SURFACE.sub(_neutral, r.text)
     m = RX_BEST.search(t)
     if m:
         k = m.group(1).lower()
