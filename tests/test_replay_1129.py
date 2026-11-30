@@ -156,6 +156,23 @@ class RealAsksStillWork(unittest.TestCase):
                 self.assertEqual(r.pattern, pid, (text, r.pattern_said))
             self.assertTrue(has_orchestration_signal(text), text)
 
+    def test_worth_and_good_idea_forms_still_count(self):
+        # review round 4: "be worth / be a good idea" is a soft proposal, not musing; each worked on ee810e5
+        cases = [
+            ("it might be worth running 3 agents on this", 3, None),
+            ("it may be a good idea to run 3 agents", 3, None),
+            ("could be worth a critic loop on the readme", None, "critic_loop"),
+            ("it would probably be a smart move to fan out 4 agents", 4, "fanout"),
+            ("might be sensible to run 2 agents here", 2, None),
+        ]
+        for text, n, pid in cases:
+            r = parse(text)
+            if n is not None:
+                self.assertEqual(r.agents, n, (text, r.said))
+            if pid is not None:
+                self.assertEqual(r.pattern, pid, (text, r.pattern_said))
+            self.assertTrue(has_orchestration_signal(text), text)
+
     def test_might_plus_plain_verb_is_a_proposal(self):
         # review round 3: "might <verb>" is a proposal; only might be/have+participle/seem is musing
         cases = [
