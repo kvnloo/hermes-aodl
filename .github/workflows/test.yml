@@ -18,3 +18,26 @@ jobs:
         run: AODL_ROOT=$PWD/aodl python3 tests/test_core.py
       - name: plugin
         run: AODL_ROOT=$PWD/aodl python3 tests/test_plugin.py
+      - name: plugin smoke scratch leak regression
+        run: AODL_ROOT=$PWD/aodl python3 -B tests/test_plugin_leak.py
+      - uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: fd3f6aada1ca2ab5d7dfd919400d183104cd4b31
+          path: hermes-agent
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          enable-cache: true
+          cache-local-path: ${{ runner.temp }}/aodl-uv-cache
+          cache-dependency-glob: hermes-agent/uv.lock
+      - name: Prepare the Hermes venv once, outside test scratch
+        run: uv sync --project hermes-agent --frozen --no-install-project --python "$(command -v python3)"
+      - name: Kanban readiness and scratch leak regression
+        env:
+          AODL_ROOT: ${{ github.workspace }}/aodl
+          HERMES_AGENT_ROOT: ${{ github.workspace }}/hermes-agent
+        run: hermes-agent/.venv/bin/python -B tests/test_kanban_gate_leak.py

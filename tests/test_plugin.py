@@ -11,12 +11,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-TMP = Path(tempfile.mkdtemp(prefix="aodl-plugin-test-"))
-os.environ.update({"AODL_FLOW_HOME": str(TMP / "store"), "AODL_FLOW_STATE": str(TMP / "state"),
-                   "AODL_ROUTING_LIVE": str(TMP / "live.json"), "Z0LIVE_CONDUCTOR": str(TMP / "cond"),
-                   "Z0LIVE_TV_ARTIFACTS": str(TMP / "arts"), "Z0LIVE_TV_BASE": "http://127.0.0.1:9",
-                   "AODL_DREAM_ROOT": str(TMP / "dreamroot")})
-os.environ.pop("Z0LIVE_LANE_WORKER", None)
 ROOT = Path(__file__).resolve().parent.parent
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 
@@ -55,6 +49,18 @@ def call(ctx, name, **args):
 
 
 def main():
+    # Scoped scratch: removed on exit whether the assertions pass or fail.
+    with tempfile.TemporaryDirectory(prefix="aodl-plugin-test-") as tmp:
+        TMP = Path(tmp)
+        os.environ.update({"AODL_FLOW_HOME": str(TMP / "store"), "AODL_FLOW_STATE": str(TMP / "state"),
+                           "AODL_ROUTING_LIVE": str(TMP / "live.json"), "Z0LIVE_CONDUCTOR": str(TMP / "cond"),
+                           "Z0LIVE_TV_ARTIFACTS": str(TMP / "arts"), "Z0LIVE_TV_BASE": "http://127.0.0.1:9",
+                           "AODL_DREAM_ROOT": str(TMP / "dreamroot")})
+        os.environ.pop("Z0LIVE_LANE_WORKER", None)
+        smoke(TMP)
+
+
+def smoke(TMP: Path):
     ctx = load()
     assert set(ctx.tools) == {"aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates",
                               "aodl_patterns"}, ctx.tools
