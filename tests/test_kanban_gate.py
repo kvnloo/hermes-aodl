@@ -213,8 +213,8 @@ if __name__ == "__main__":
             raise SystemExit(f"Use a working Hermes venv and set HERMES_AGENT_ROOT: {exc}") from exc
 
         ROOT = contract.find_aodl_root()
-        if not ROOT:
-            sys.exit("AODL checkout not found: clone https://github.com/kvnloo/aodl and set AODL_ROOT")
+        if not (Path(ROOT) / "aodl_contract" / "validator.py").is_file():
+            sys.exit("AODL checkout not found: check AODL_ROOT")
         for fn in (_test_solo_check_waits_for_w1_on_a_real_board,
                    _test_original_translation_lets_check_run_first,
                    _test_every_pattern_with_a_checker_waits_on_a_real_board):

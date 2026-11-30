@@ -1,8 +1,7 @@
 """Phrase -> AODL contract: pick a pattern, build the hotl-0.2 graph, validate it with kvnloo/aodl's fail-closed
 validator, compile it with the Hermes dry-run compiler, attach the user's say-points, store it.
 
-The AODL checkout is imported by path (config `aodl_root`), never vendored, so the spec stays the single source
-of truth (map/areas/z0-stack.md: z0 `aodl` owns typed intent/plan contracts; runtime lives elsewhere).
+The default compiler is a pinned snapshot of the AODL source. A trusted checkout can be selected explicitly.
 """
 from __future__ import annotations
 
@@ -17,18 +16,16 @@ from . import patterns, say, topology
 from .ir import Graph, safe_id, sha256
 from .parse import Request, parse
 
-AODL_CANDIDATES = ("~/aodl", "~/src/aodl", "~/code/aodl", "~/workspace/repos/aodl", "~/workspace/aodl")
+BUNDLED_SPEC = Path(__file__).resolve().parent / "_spec"
 
 
 def find_aodl_root(configured: str = "") -> str:
-    """kvnloo/aodl checkout: explicit config > $AODL_ROOT > a few common clone locations. '' when none is found."""
-    for c in (configured, os.environ.get("AODL_ROOT", ""), *AODL_CANDIDATES):
-        if c and (Path(c).expanduser() / "aodl_contract" / "validator.py").exists():
-            return str(Path(c).expanduser())
-    return ""
+    """Select one root: explicit config > AODL_ROOT > bundled compiler."""
+    selected = configured or os.environ.get("AODL_ROOT")
+    return str(Path(selected).expanduser().resolve() if selected else BUNDLED_SPEC)
 
 
-DEFAULT_AODL_ROOT = find_aodl_root()
+
 # XDG state dir: contracts, events, taste memory, dream rounds, optional say-policy override
 STORE = Path(os.environ.get("AODL_FLOW_HOME", str(Path.home() / ".local/state/aodl-flow")))
 
@@ -37,11 +34,13 @@ STORE = Path(os.environ.get("AODL_FLOW_HOME", str(Path.home() / ".local/state/ao
 
 def _load_spec(root: str):
     """Return (validate, compile_document) from the AODL checkout, or raise with a plain reason."""
-    found = find_aodl_root(root)
-    if not found:
-        raise FileNotFoundError("AODL checkout not found: clone https://github.com/kvnloo/aodl and set aodl_root "
-                                "(plugins.entries.aodl.aodl_root) or $AODL_ROOT")
-    r = Path(found)
+    r = Path(root)
+    if r == BUNDLED_SPEC:
+        from ._spec.aodl_contract import validate
+        from ._spec.compiler.hermes import compile_document
+        return validate, compile_document
+    if not (r / "aodl_contract" / "validator.py").is_file():
+        raise FileNotFoundError(f"AODL checkout not found at {r}")
     if str(r) not in sys.path:
         sys.path.insert(0, str(r))
     from aodl_contract import validate  # noqa: PLC0415
@@ -120,7 +119,7 @@ def _gate_tail(g: Graph, decision: dict) -> None:
 
 
 def build(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None,
-          harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat") -> dict:
+          harness: str | None = None, aodl_root: str = "", source: str = "chat") -> dict:
     req = parse(text, agents=agents, pattern=pattern, outcome=outcome)
     if harness:
         req.harness = harness
@@ -149,6 +148,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
     doc = g.doc(built.policies, built.constraints)
 
     issues, plan, compile_issues = [], None, []
+    aodl_root = find_aodl_root(aodl_root)
     try:
         validate, compile_document = _load_spec(aodl_root)
         issues = [str(i) for i in validate(doc)]

@@ -10,7 +10,7 @@ tags: ["aodl", "orchestration", "swarm", "flow", "z0live", "taste", "dream-loop"
 requires_env: []
 requires_hermes: ">=0.21.5"
 config_schema:
-  aodl_root: {type: str, default: "", label: "AODL checkout", description: "kvnloo/aodl checkout whose validator + compiler/hermes.py judge every contract; empty = $AODL_ROOT, then ~/aodl, ~/src/aodl, ~/code/aodl, ~/workspace/repos/aodl, ~/workspace/aodl"}
+  aodl_root: {type: str, default: "", label: "AODL checkout", description: "Optional trusted AODL source checkout (executes its Python code). Empty selects $AODL_ROOT if set, otherwise the bundled validator and compiler."}
   assignee: {type: str, default: "", label: "Kanban assignee", description: "Profile that works kanban cards from durable contracts; empty = the profile running this plugin"}
   tv_base: {type: str, default: "http://127.0.0.1:8793", label: "TV server", description: "Optional z0live-tv server; contracts are pushed to its live-call view when it answers"}
   auto_show: {type: bool, default: true, label: "Show on TV", description: "Push each new/updated contract to the TV when a z0live-tv server answers"}
