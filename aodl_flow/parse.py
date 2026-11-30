@@ -65,9 +65,20 @@ RX_AESTHETIC_CORE = re.compile(rf"\b({_AESTHETIC_CORE})\b", re.I)
 # options, ux ...: GENERIC) pick a pattern only in a short message or next to a count/agents cue, and a long message
 # needs a taste word and a core style cue in the same sentence.
 SHORT_WORDS = 30
-RX_HYPOTHETICAL = re.compile(r"\b(?:might|may|could|would)\b(?!\s+(?:you|u)\b)|\b(?:suppose|imagine|hypothetical(?:ly)?|"
-                             r"in theory|let'?s say|what if)\b", re.I)
+# Explicit framing makes the whole sentence hypothetical. A modal makes only its own clause hypothetical, and only in
+# its musing form: "might <verb>" (not "might want to"), or "may/could/would (not) be/have/seem ...". Request forms
+# keep their counts: "I would like 3 agents", "could we run 5", "you may use 4", "spawn 5 agents, it would be faster".
+RX_HYPOTHETICAL = re.compile(r"\b(?:suppose|imagine|hypothetical(?:ly)?|in theory|let'?s say|what if)\b", re.I)
+RX_MUSING = re.compile(r"\bmight(?:n'?t)?\b(?!\s+(?:want|wanna)\b)|"
+                       r"\b(?:may|could|would)(?:n'?t)?\s+(?:not\s+|never\s+|also\s+|even\s+|just\s+|really\s+|"
+                       r"probably\s+|actually\s+)*(?:be|have|seem|become|end up)\b", re.I)
+RX_CLAUSE_SPLIT = re.compile(r"[,;:]|\s+(?=(?:but|because|since|so|though|although|whereas)\b)", re.I)
 RX_SENT = re.compile(r"[^.!?\n]+")
+
+
+def _unmused(s: str) -> str:
+    """The sentence minus its musing clauses ("it might be better suited for N agents", "I might have iterated")."""
+    return ", ".join(c.strip() for c in RX_CLAUSE_SPLIT.split(s) if c.strip() and not RX_MUSING.search(c))
 RX_PICK = re.compile(r"\b(i(?:'ll| will| wanna| want to)? (?:pick|choose|decide)|let me (?:pick|choose|see)|"
                      r"show me (?:options|variants|a few)|my call|i want a say)\b", re.I)
 # "the taste canvas/board/atlas" names an app, not a taste call (11-29: a 5-lane build was misread as a 3-variant dream loop)
@@ -128,7 +139,7 @@ class _Scope:
 
 def _scope(t: str) -> _Scope:
     sents = [s.strip() for s in RX_SENT.findall(t) if s.strip()]
-    directive = [s for s in sents if not RX_HYPOTHETICAL.search(s)]
+    directive = [u for s in sents if not RX_HYPOTHETICAL.search(s) and (u := _unmused(s))]
     short = len(t.split()) <= SHORT_WORDS
     generic = directive if short else [s for s in directive if _cue(s)]
     return _Scope(" . ".join(directive), " . ".join(generic), directive, short)
@@ -244,7 +255,7 @@ def _resolve(name: str) -> str | None:
 
 def has_orchestration_signal(text: str) -> bool:
     """Cheap check for the pre_llm_call hook: did the user ask for agents/a pattern (not muse about them)?"""
-    sc = _scope(text)
+    sc = _scope(RX_NAMED_SURFACE.sub(_neutral, text))   # "tighten the feedback loop" is a goal, not a loop ask
     if _cue(sc.directive):
         return True
     structural = [(a, pid) for pid, p in PATTERNS.items() for a in p.aliases if pid != "dream_loop" and len(a) > 3]
