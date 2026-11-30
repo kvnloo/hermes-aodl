@@ -9,7 +9,10 @@ Tools
   aodl_feedback  the user's pick / annotation ("B but warmer", "ship it") -> next round, taste memory
   aodl_candidates  attach rendered variants (images) to a round -> TV grid + phone review payloads
   aodl_patterns  the pattern catalog in plain words
-Hook
+Hooks
+  pre_tool_call  number lock: a patch/write_file/terminal/kanban_create/kanban_comment/delegate_task that sets a
+                 different number than the owner said for the same thing is blocked ("Kevin said 100%; this writes
+                 99%"); hand-offs carry his exact words
   pre_llm_call   when the user's message talks about agents/patterns, or answers an open pick, add a 3-line hint so
                  the agent reaches for aodl_run / aodl_feedback instead of improvising (user-message context only;
                  never the system prompt, so prompt caching holds)
@@ -32,7 +35,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from aodl_flow import contract as K  # noqa: E402
-from aodl_flow import dispatch, feedback, patterns, surfaces, verbatim  # noqa: E402
+from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim  # noqa: E402
 from aodl_flow.parse import has_orchestration_signal  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -206,7 +209,9 @@ def register(ctx) -> None:
         except Exception:  # noqa: BLE001 - remembering must never break a turn
             log.debug("aodl verbatim remember failed", exc_info=True)
         try:
-            text = user_message if isinstance(user_message, str) else json.dumps(user_message)[:2000]
+            # Kevin's own words only: kanban task prompts, machine notices and other hooks' injected cards quote
+            # "3 agents" / "aodl" without asking for agents (11-28: fired on a card body and on "even with aodl").
+            text = verbatim.owner_text(user_message) if isinstance(user_message, str) else None
             if not text or not _not_worker():
                 return None
             if has_orchestration_signal(text):
@@ -253,9 +258,18 @@ def register(ctx) -> None:
     ctx.register_tool(name="aodl_patterns", toolset=TOOLSET, schema=PATTERNS_SCHEMA, handler=pats,
                       description="Orchestration patterns in plain words", emoji="📚")
     def carry(tool_name: str = "", args: Any = None, session_id: str = "", **_kw):
-        """Hand-offs carry the owner's exact words (verbatim.py). Modify-only; never blocks."""
+        """Number lock first (numlock.py: blocks a write that changes the owner's number), then verbatim carry
+        (verbatim.py: hand-offs carry the owner's exact words). One hook, one directive: block wins."""
+        a = args if isinstance(args, dict) else {}
         try:
-            return verbatim.directive(tool_name, args if isinstance(args, dict) else {}, session_id)
+            d = numlock.check(tool_name, a, session_id)
+            if d:
+                log.info("aodl number lock blocked %s: %s", tool_name, d["message"][:160])
+                return d
+        except Exception:  # noqa: BLE001 - a broken check must not break the tool call
+            log.warning("aodl number lock failed", exc_info=True)
+        try:
+            return verbatim.directive(tool_name, a, session_id)
         except Exception:  # noqa: BLE001
             log.debug("aodl verbatim carry failed", exc_info=True)
             return None
