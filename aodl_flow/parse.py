@@ -75,8 +75,8 @@ _ADV = r"(?:not|never|also|even|just|really|probably|actually|so|very|super|pret
 _EVAL = (r"(?:great|nice|awesome|cool|good|helpful|ideal|dope|sick|amazing|perfect|lovely|fantastic|useful|best|"
          r"smart|wise|better\s+(?:if|to))\b")
 _NOT_PARTICIPLE = r"(?!(?:\w*teen|ten|seven|eleven|dozen|even|often|open|token|screen|kitchen|garden|children)\b)"
-RX_MUSING = re.compile(r"\bmight(?:n'?t)?\b(?!\s+(?:want|wanna|need|as\s+well)\b)|"
-                       rf"\b(?:may|could|would)(?:n'?t)?\s+(?:{_ADV})*"
+# Review round 3: "might" has the same musing shape as may/could/would ("we might run 5 agents" is a proposal).
+RX_MUSING = re.compile(rf"\b(?:might|may|could|would)(?:n'?t)?\s+(?:{_ADV})*"
                        rf"(?:be\b(?!\s+(?:{_ADV})*{_EVAL})|"
                        rf"have\s+(?:{_ADV})*{_NOT_PARTICIPLE}(?:been|done|gone|had|run|made|got|come|put|set|kept|left|found|"
                        r"thought|said|built|sent|spent|went|\w+ed|\w+en)\b|"
