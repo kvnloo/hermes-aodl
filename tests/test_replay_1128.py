@@ -139,9 +139,11 @@ class NumberLock(unittest.TestCase):
         args = {"path": "policy/routing.json", "old_string": old, "new_string": new}
         self.assertIsNone(N.check("patch", args, "s-route", mode="warn"))
         self.assertIn("Kevin said 100%; this writes 99%", N.warning("patch", args, "s-route"))
-        self.assertEqual(N.mode_of(None), "warn")
+        self.assertEqual(N.mode_of(None), N.DEFAULT_MODE)
         self.assertEqual(N.mode_of("BLOCK"), "block")
-        self.assertEqual(N.mode_of("off"), "warn")
+        self.assertEqual(N.mode_of(" warn "), "warn")
+        self.assertEqual(N.mode_of("off"), N.DEFAULT_MODE)
+        self.assertEqual(N.DEFAULT_MODE, "block")  # flipped after the frozen-T0 re-score (score 0, 0 false blocks)
 
 
 def _t0(unit: str) -> dict:
@@ -318,8 +320,15 @@ class HintTrigger(unittest.TestCase):
         self.assertIsNone(hooks["transform_tool_result"](tool_name="kanban_comment", args=args, result='{"ok": true}',
                                                          session_id="p1"))
 
-    def test_default_mode_warns_through_plugin(self):
+    def test_default_mode_blocks_through_plugin(self):
         hooks = self._plugin()  # default numlock_mode
+        hooks["pre_llm_call"](session_id="p3", user_message=KEVIN_VEEMAN)
+        d = hooks["pre_tool_call"](tool_name="kanban_comment", args={"task_id": "t_253da1d1", "body": _comments()[0]},
+                                   session_id="p3")
+        self.assertEqual((d or {}).get("action"), "block")
+
+    def test_warn_mode_warns_through_plugin(self):
+        hooks = self._plugin("warn")
         hooks["pre_llm_call"](session_id="p2", user_message=KEVIN_VEEMAN)
         args = {"task_id": "t_253da1d1", "body": _comments()[0]}
         d = hooks["pre_tool_call"](tool_name="kanban_comment", args=args, session_id="p2")
