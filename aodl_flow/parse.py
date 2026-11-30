@@ -22,7 +22,7 @@ _GROUP = sorted({"team", "squad", "group", "pool", "panel", "fleet", "bunch", "a
                 {a for p in PATTERNS.values() for a in p.aliases if " " not in a and a.isalpha() and len(a) > 3},
                 key=len, reverse=True)
 RX_COUNT2 = re.compile(rf"\b(?:{'|'.join(map(re.escape, _GROUP))})\s+(?:of|with)\s+(\d{{1,2}}|{_NUMW})\b|"
-                       rf"\b(\d{{1,2}}|{_NUMW})[- ]way\b|\bx\s?(\d{{1,2}})\b", re.I)
+                       rf"\b(\d{{1,2}})[- ]way\b|\b({_NUMW})-way\b|\bx\s?(\d{{1,2}})\b", re.I)  # not "a way"/"one way"
 RX_OUTCOME = re.compile(r"\b(?:i (?:want|expect|need)|so that|the outcome (?:is|should be)|done when|"
                         r"until|end result|goal is)\b[:,]?\s*(.+)", re.I)
 # Plural agents with no number: "by spawning agents", "fan out", "use several agents". Not one agent (11-28:
@@ -53,9 +53,21 @@ TASTE = {
     "3d": {"strong": ("blender", "glb", "3d render", "3d model"),
            "weak": ("render", "model", "scene")},
 }
-RX_AESTHETIC = re.compile(r"\b(look(?:s|ing)?|feel(?:s)?|pretty|ugly|clean(?:er)?|clutter(?:ed)?|vibe|style|"
-                          r"beautiful|gorgeous|polish(?:ed)?|sleek|minimal|bold|warm|taste|aesthetic|redo the|"
+_AESTHETIC_CORE = (r"look(?:s|ing)?|feel(?:s)?(?! like)|pretty|ugly|clean(?:er)?|clutter(?:ed)?|vibe|style|"
+                   r"beautiful|gorgeous|polish(?:ed)?|sleek|minimal|bold|warm|taste|aesthetic|redo the")
+RX_AESTHETIC = re.compile(rf"\b({_AESTHETIC_CORE}|"
                           r"(?:less|more) (?!\w+ly\b)\w+)\b", re.I)  # "more thoroughly" is not a style cue
+# Long messages: "this matters less now", "more robust tests" are not style cues; only the core words count there.
+RX_AESTHETIC_CORE = re.compile(rf"\b({_AESTHETIC_CORE})\b", re.I)
+# 11-29: a 4k-char reflective research ask became a UI critic loop: "iterate" from "I might have continued to iterate
+# on it", ui taste from "i also previously really liked omp's ux", the hook from "it might be better suited for running
+# a hundred agents". So: counts and pattern words in hypothetical sentences are not asks, weak prose words (then, lead,
+# options, ux ...: GENERIC) pick a pattern only in a short message or next to a count/agents cue, and a long message
+# needs a taste word and a core style cue in the same sentence.
+SHORT_WORDS = 30
+RX_HYPOTHETICAL = re.compile(r"\b(?:might|may|could|would)\b(?!\s+(?:you|u)\b)|\b(?:suppose|imagine|hypothetical(?:ly)?|"
+                             r"in theory|let'?s say|what if)\b", re.I)
+RX_SENT = re.compile(r"[^.!?\n]+")
 RX_PICK = re.compile(r"\b(i(?:'ll| will| wanna| want to)? (?:pick|choose|decide)|let me (?:pick|choose|see)|"
                      r"show me (?:options|variants|a few)|my call|i want a say)\b", re.I)
 # "the taste canvas/board/atlas" names an app, not a taste call (11-29: a 5-lane build was misread as a 3-variant dream loop)
@@ -92,16 +104,52 @@ def _word_hit(text: str, word: str) -> bool:
     return re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", text, re.I) is not None
 
 
+def _count(t: str) -> re.Match | None:
+    """RX_COUNT, but a bare "a" counts only right next to its noun: "a specialist bot profile" is not 1 agent."""
+    pos = 0
+    while (m := RX_COUNT.search(t, pos)) is not None:
+        if m.group(1).lower() != "a" or re.fullmatch(r"a\s+\S+", m.group(0), re.I):
+            return m
+        pos = m.start() + 1
+    return None
+
+
+def _cue(s: str) -> bool:
+    return bool(_count(s) or RX_BEST.search(s) or RX_COUNT2.search(s) or RX_MANY.search(s))
+
+
+@dataclass
+class _Scope:
+    directive: str   # sentences that are not hypothetical: where counts and pattern names count
+    generic: str     # where generic pattern words count: all of it if short, else only sentences with a count cue
+    sentences: list[str]
+    short: bool
+
+
+def _scope(t: str) -> _Scope:
+    sents = [s.strip() for s in RX_SENT.findall(t) if s.strip()]
+    directive = [s for s in sents if not RX_HYPOTHETICAL.search(s)]
+    short = len(t.split()) <= SHORT_WORDS
+    generic = directive if short else [s for s in directive if _cue(s)]
+    return _Scope(" . ".join(directive), " . ".join(generic), directive, short)
+
+
+def _generic(alias: str, pid: str) -> bool:
+    return (pid == "dream_loop" and "dream" not in alias) or alias in GENERIC
+
+
 def parse(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None) -> Request:
     r = Request(text=text.strip())
-    t = RX_NAMED_SURFACE.sub(_neutral, r.text)
+    t_all = RX_NAMED_SURFACE.sub(_neutral, r.text)
+    sc = _scope(t_all)
+    t = sc.directive
     m = RX_BEST.search(t)
     if m:
         k = m.group(1).lower()
         r.agents = int(k) if k.isdigit() else NUM[k]
         r.pattern, r.pattern_said = "best_of_n", m.group(0)
         r.said.append(m.group(0))
-    m = RX_COUNT.search(t)
+    m = _count(t)
     if m and r.agents is None:
         k = m.group(1).lower()
         r.agents = int(k) if k.isdigit() else NUM[k]
@@ -115,7 +163,8 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
         r.said.append(m.group(0))
     if not r.pattern:
         # longest alias first so "dream loop" beats "loop" and "best of" beats nothing
-        hits = sorted(((a, pid) for pid, p in PATTERNS.items() for a in p.aliases if _word_hit(t, a)),
+        hits = sorted(((a, pid) for pid, p in PATTERNS.items() for a in p.aliases
+                       if _word_hit(sc.generic if _generic(a, pid) else t, a)),
                       key=lambda x: -len(x[0]))
         # taste words alone ("ui") are weak: only pick dream_loop from them when no structural word was said
         strong = [h for h in hits if not (h[1] == "dream_loop" and h[0] in TASTE_WEAK)]
@@ -133,13 +182,8 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
         # "I want it calmer" -> "calmer"; "I want to see two cards" -> "see two cards"
         o = re.sub(r"^(?:it|this|that|them|to be|to)\s+(?:to be\s+|be\s+)?", "", o, flags=re.I)
         r.outcome = o[:300] or None
-    aesthetic = bool(RX_AESTHETIC.search(t))
-    for dom, words in TASTE.items():
-        if any(_word_hit(t, w) for w in words["strong"]) or (aesthetic and any(_word_hit(t, w)
-                                                                             for w in words["weak"])):
-            r.taste = dom
-            break
     r.wants_pick = bool(RX_PICK.search(t))
+    r.taste = _taste(sc, r.wants_pick)
     r.hands_off = bool(RX_HANDSOFF.search(t))
     m = RX_MANY.search(t)
     if m:
@@ -159,6 +203,33 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
 
 
 TASTE_WEAK = {"ui", "ux", "design", "style", "visual", "render", "video", "film"}
+# Pattern words that are ordinary prose ("Then, we should", "it lead to rot", "a north star", "omp's ux"). They name
+# a pattern only in a short message or in a sentence that also asks for agents. Every dream_loop word except "dream
+# loop" itself is one too. Other aliases ("iterate", "loop", "in parallel", "manager", "swarm", "best of") count in
+# any sentence that is not hypothetical: "you can ... continuously iterate on the issue" is an ask, "I might have
+# continued to iterate on it" is not.
+GENERIC = {"then", "until", "lead", "split", "options", "star", "chain", "stages", "race", "market", "bid", "bidding",
+           "peers", "sections", "each one", "divide", "recursive", "hierarchy", "just do it", "paired", "raid",
+           "full cycle", "compete", "voting", "candidates", "variants", "critic", "evaluator", "keep going",
+           "orchestrator"}
+
+
+def _taste(sc: _Scope, wants_pick: bool) -> str | None:
+    """Short message: a strong word, or a weak word plus any style cue. Long message: per sentence, a taste word
+    plus a core style cue (or the user asked to pick), so a passing "i liked omp's ux" is not a taste call."""
+    def hit(s: str, words) -> bool:
+        return any(_word_hit(s, w) for w in words)
+    for dom, words in TASTE.items():
+        if sc.short:
+            t = " . ".join(sc.sentences)
+            if hit(t, words["strong"]) or (RX_AESTHETIC.search(t) and hit(t, words["weak"])):
+                return dom
+            continue
+        for s in sc.sentences:
+            if (hit(s, words["strong"]) and (wants_pick or RX_AESTHETIC_CORE.search(s))) or \
+                    (RX_AESTHETIC_CORE.search(s) and hit(s, words["weak"])):
+                return dom
+    return None
 
 
 def _resolve(name: str) -> str | None:
@@ -172,10 +243,12 @@ def _resolve(name: str) -> str | None:
 
 
 def has_orchestration_signal(text: str) -> bool:
-    """Cheap check for the pre_llm_call hook: did the user talk about agents/patterns at all?"""
-    if RX_COUNT.search(text) or RX_BEST.search(text) or RX_COUNT2.search(text) or RX_MANY.search(text):
+    """Cheap check for the pre_llm_call hook: did the user ask for agents/a pattern (not muse about them)?"""
+    sc = _scope(text)
+    if _cue(sc.directive):
         return True
-    structural = [a for pid, p in PATTERNS.items() for a in p.aliases if pid != "dream_loop" and len(a) > 3]
-    if any(_word_hit(text, a) for a in structural if a not in {"then", "split", "until", "lead", "options"}):
+    structural = [(a, pid) for pid, p in PATTERNS.items() for a in p.aliases if pid != "dream_loop" and len(a) > 3]
+    if any(_word_hit(sc.generic if _generic(a, pid) else sc.directive, a)
+           for a, pid in structural if a not in {"then", "split", "until", "lead", "options"}):
         return True
-    return bool(RX_AODL_ASK.search(text)) or any(_word_hit(text, a) for a in ("dream loop", "dreamloop"))
+    return bool(RX_AODL_ASK.search(text)) or any(_word_hit(sc.directive, a) for a in ("dream loop", "dreamloop"))
