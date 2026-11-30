@@ -107,6 +107,17 @@ def test_kanban_verifier_waits_for_the_work_it_checks():
                 assert x["parents"], (pid, x)
 
 
+def test_named_taste_surface_is_not_a_taste_call():
+    # 11-29: "similar to in the taste canvas view" named an app; the ask was a 5-lane build, not 3 variants
+    r = parse("build a system to tighten feedback loop. when i use z0live + tv app, run minimum 5 lanes "
+              "searching my references; as the slower lanes search more thoroughly show it on the screen, "
+              "similar to in the taste canvas view i can scroll around the board")
+    assert r.pattern is None, r.pattern_said
+    assert r.taste is None, r.taste
+    assert r.agents == 5, r.agents
+    assert parse("make the taste canvas look cleaner").taste == "ui"  # a real taste ask still is one
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
