@@ -44,7 +44,7 @@ PHRASES = [
     # regression: "swarm of 2" must mean 2, and the goal must keep the task, not the "I want" clause
     ("swarm of 2, read only: report the git state of two repos. I want two short status cards", "fanout", 2, False),
     ("team of five on the migration", "fanout", 5, False),
-    ("council of 3 on the API error codes", "best_of_n", 3, False),
+    ("council of 3 on the API error codes", "council", 3, False),
     ("star of 4 on the migration", "supervisor", 4, False),
     ("deploy the tv app with 2 agents", "fanout", 2, False),
 ]

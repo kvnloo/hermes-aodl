@@ -13,6 +13,9 @@ Hooks
   pre_tool_call  number lock: a patch/write_file/terminal/kanban_create/kanban_comment/delegate_task that sets a
                  different number than the owner said for the same thing is blocked ("Kevin said 100%; this writes
                  99%"); hand-offs carry his exact words
+  kanban_pre_claim  AODL graph enforcement in the dispatcher: a card carrying an [aodl-node ...] marker (or a child
+                 of one) that is off its contract's graph (unknown node, undeclared parent/merge, over count, wrong
+                 model) stays unclaimed with the reason as a claim_deferred event. Inert for every other card.
   pre_llm_call   when the user's message talks about agents/patterns, or answers an open pick, add a 3-line hint so
                  the agent reaches for aodl_run / aodl_feedback instead of improvising (user-message context only;
                  never the system prompt, so prompt caching holds)
@@ -35,7 +38,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from aodl_flow import contract as K  # noqa: E402
-from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim  # noqa: E402
+from aodl_flow import dispatch, enforce, feedback, numlock, patterns, surfaces, verbatim  # noqa: E402
 from aodl_flow.parse import has_orchestration_signal  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -266,6 +269,11 @@ def register(ctx) -> None:
         verbatim carry (verbatim.py: hand-offs carry the owner's exact words). One hook, one directive: block wins.
         In warn mode the lock acts in numlock_warn (transform_tool_result) instead."""
         a = args if isinstance(args, dict) else {}
+        if tool_name == "kanban_create":
+            d = enforce.pre_create(a)  # AODL graph: an off-graph child is refused before it is written
+            if d:
+                log.info("aodl graph blocked kanban_create: %s", d["message"][:160])
+                return d
         try:
             d = numlock.check(tool_name, a, session_id, mode=numlock_mode())
             if d:
@@ -294,6 +302,7 @@ def register(ctx) -> None:
         return result + "\n\n" + w
 
     ctx.register_hook("pre_llm_call", hint)
+    ctx.register_hook("kanban_pre_claim", enforce.pre_claim)
     ctx.register_hook("pre_tool_call", carry)
     ctx.register_hook("transform_tool_result", numlock_warn)
     ctx.register_command("aodl", handler=command,

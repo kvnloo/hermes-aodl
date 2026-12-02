@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 
 from .patterns import MAX_AGENTS, PATTERNS
 
-NUM = {"one": 1, "a": 1, "single": 1, "two": 2, "couple": 2, "pair": 2, "three": 3, "few": 3, "four": 4,
+NUM = {"one": 1, "a": 1, "an": 1, "single": 1, "two": 2, "couple": 2, "pair": 2, "three": 3, "few": 3, "four": 4,
        "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "dozen": 12}
 _NUMW = "|".join(sorted(NUM, key=len, reverse=True))
 RX_COUNT = re.compile(rf"\b(\d{{1,2}}|{_NUMW})\s+(?:\w+\s+)?(agents?|lanes?|workers?|bots?|codex(?:es)?|"
@@ -36,6 +36,30 @@ RX_MANY = re.compile(r"\b(?:spawn(?:s|ing)?|launch(?:es|ing)?|start(?:s|ing)?|us
 RX_AODL_ASK = re.compile(r"\b(?:run|put|send|do|push|route|use|start|kick off)\s+(?:it|this|that|these|them|the \w+)?"
                          r"\s*(?:through|via|with|as|in|into|on)?\s*(?:an?\s+)?aodl\b|\baodl[_ ](?:run|plan)\b|"
                          r"^\s*/aodl\b", re.I)
+# Topology trees: "1 Opus managing 5 Sonnet managing 5 Haiku each", "one opus agent over three haiku agents".
+# Each step is <count> <model or role> [agent(s)|manager(s)|...]; steps join with managing/over/leading/->.
+# Counts after the first are per parent ("each" is optional: a tree's lower counts are always per manager).
+MODELS = ("opus", "sonnet", "haiku", "fable", "codex", "grok", "free", "hermes", "claude", "gpt")
+MAX_TREE = 64  # largest tree we build; above it the contract is refused with the reason, never clamped
+_ROLE_NOUN = r"(?:agents?|managers?|workers?|leads?|subagents?|bots?|lanes?)"
+_STEP = (rf"(\d{{1,2}}|{_NUMW})\s+(?:x\s*)?(?:({'|'.join(MODELS)})(?:[-\w.]*)\s*(?:{_ROLE_NOUN})?|({_ROLE_NOUN}))")
+_JOIN = r"\s*(?:,\s*)?(?:each\s+)?(?:managing|manages|manage|over(?:seeing)?|leading|leads|supervising|running|->|→|=>|with)\s+"
+RX_TREE = re.compile(rf"\b{_STEP}(?:{_JOIN}{_STEP}){{1,4}}(?:\s+each)?\b", re.I)
+RX_STEP = re.compile(_STEP, re.I)
+
+
+def parse_tree(text: str) -> tuple[list[dict], str] | None:
+    """([{"model", "count"}, ...], matched text) for a stated tree; None when the text states no tree."""
+    m = RX_TREE.search(text)
+    if not m:
+        return None
+    levels = []
+    for st in RX_STEP.finditer(m.group(0)):
+        k = st.group(1).lower()
+        levels.append({"model": (st.group(2) or "").lower() or None, "count": int(k) if k.isdigit() else NUM[k]})
+    return (levels, m.group(0)) if len(levels) >= 2 else None
+
+
 HARNESS = {"codex": ("codex", "gpt", "sol"), "claude": ("claude", "opus", "sonnet"),
            "hermes": ("hermes",), "grok": ("grok",)}
 # strong: the word alone makes it a taste call. weak: only with an aesthetic cue (RX_AESTHETIC), since "page",
@@ -118,6 +142,7 @@ class Request:
     hands_off: bool = False
     many: bool = False          # said agents (plural) with no number
     said: list[str] = field(default_factory=list)
+    levels: list[dict] | None = None  # a stated tree, top first: [{"model": "opus", "count": 1}, ...]
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -166,6 +191,13 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
     t_all = RX_NAMED_SURFACE.sub(_neutral, r.text)
     sc = _scope(t_all)
     t = sc.directive
+    tree = parse_tree(t)
+    if tree:
+        from .patterns import tree_total  # noqa: PLC0415
+        r.levels, said = tree
+        r.agents = tree_total(r.levels)
+        r.pattern, r.pattern_said = "supervisor", said
+        r.said.append(said)
     m = RX_BEST.search(t)
     if m:
         k = m.group(1).lower()
@@ -220,7 +252,7 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
         r.pattern = _resolve(pattern) or r.pattern
     if outcome:
         r.outcome = outcome
-    if r.agents is not None:
+    if r.agents is not None and not r.levels:
         r.agents = max(1, min(int(r.agents), MAX_AGENTS))
     return r
 
