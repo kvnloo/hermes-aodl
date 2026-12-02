@@ -1,6 +1,6 @@
 """Runtime enforcement of the contract's agent graph (graph.py) on Hermes kanban cards.
 
-A card belongs to a contract when its body carries the marker line ``[aodl-node <contract>@<rev>/<node>]``.
+A card belongs to a contract when the FIRST marker in its body is the line ``[aodl-node <contract>@<rev>/<node>]``.
 `to_kanban` writes it on every card it creates; a parent agent that spawns a child for a runtime node writes it too
 (its brief says how). Before a bound card is claimed (Hermes `kanban_pre_claim`, in the dispatcher) or created
 (`pre_tool_call` on `kanban_create`, in the spawning agent), it must fit the graph:
@@ -169,7 +169,8 @@ def _bound(conn: sqlite3.Connection, cid: str, rev: int, node: str, graph_of=_gr
     for r in _rows(conn, "SELECT id, created_at FROM tasks WHERE body LIKE ? AND status != 'archived' "
                          "ORDER BY created_at, id", (like,)):
         c, ps = _card(conn, r["id"])
-        if c and judge(c, ps, [], [], graph_of, count=False) is None:
+        # a card's node is its FIRST marker; a manager's body also quotes its children's markers in its spawn brief
+        if c and parse_marker(c.get("body")) == (cid, rev, node) and judge(c, ps, [], [], graph_of, count=False) is None:
             out.append(r)
     return out
 

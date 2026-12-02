@@ -138,6 +138,19 @@ def _tree_board():
     return c, b
 
 
+def test_a_managers_spawn_brief_does_not_count_as_a_child():
+    # live 12-02: the lead's body quotes the worker marker in its spawn brief and was counted as worker #1
+    c = built("1 haiku managing 2 haiku")
+    lead_body = dispatch.to_kanban(c, assignee="worker", dry=True)["cards"][0]["body"]
+    b = Board()
+    b.card("lead", body=lead_body, model="claude-haiku-5-5")
+    b.card("w1", c, "worker", "claude-haiku-5-5", ["lead"])
+    b.card("w2", c, "worker", "claude-haiku-5-5", ["lead"])
+    assert b.why("lead") is None and b.why("w1") is None and b.why("w2") is None, (b.why("w1"), b.why("w2"))
+    b.card("w3", c, "worker", "claude-haiku-5-5", ["lead"])
+    assert "over count" in b.why("w3")
+
+
 def test_on_graph_31_agents_all_pass():
     c, b = _tree_board()
     ids = [r[0] for r in b.conn.execute("SELECT id FROM tasks")]

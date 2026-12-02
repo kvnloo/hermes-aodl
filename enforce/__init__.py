@@ -15,8 +15,8 @@ SRC = Path(__file__).resolve().parent.parent / "aodl_flow"
 
 
 def _load():
-    if PKG in sys.modules:
-        return sys.modules[f"{PKG}.enforce"]
+    for name in [n for n in sys.modules if n == PKG or n.startswith(PKG + ".")]:
+        del sys.modules[name]  # a plugin reload must pick up new code, not the cached copy
     spec = importlib.util.spec_from_file_location(PKG, SRC / "__init__.py", submodule_search_locations=[str(SRC)])
     pkg = importlib.util.module_from_spec(spec)
     sys.modules[PKG] = pkg

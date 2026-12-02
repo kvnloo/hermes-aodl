@@ -64,11 +64,11 @@ def spawn_brief(c: dict, node: str, assignee: str) -> str:
         out.append(f"- exactly {k['per_parent']} cards for node '{k['id']}' ({k.get('model') or 'any model'}): "
                    f"kanban_create with parents=[your task id], assignee={assignee}"
                    + (f", model/provider from `{margs}`" if margs else "")
-                   + f", and this line in the body: {mark}")
+                   + f", and this as the FIRST line of the body: {mark}")
         grand = [byid[e["to"]] for e in g.get("edges", []) if e["from"] == k["id"] and e["type"] == "manages"]
         for gk in grand:
             out.append(f"  each '{k['id']}' card spawns {gk['per_parent']} '{gk['id']}' cards the same way "
-                       f"(body line {enforce.marker(c['id'], c['revision'], gk['id'])}, "
+                       f"(first body line {enforce.marker(c['id'], c['revision'], gk['id'])}, "
                        f"{gk.get('model') or 'any model'}); put this paragraph in their bodies")
     out.append("No other child cards, models, counts or merges: they stay unclaimed and are logged as refusals.")
     return "\n".join(out)
