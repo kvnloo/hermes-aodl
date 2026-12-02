@@ -21,6 +21,57 @@ import time
 from pathlib import Path
 
 from . import contract as K
+from . import enforce
+
+# model family (the graph node.model) -> kanban --model (and --provider when a row names one). Override with
+# $AODL_MODEL_MAP (a JSON file of
+# {"haiku": {"model": "...", "provider": "..."}}). A family with no row is passed through as the model name.
+MODEL_MAP = {
+    "opus": {"model": "claude-opus-5-5"},
+    "sonnet": {"model": "claude-sonnet-5-5"},
+    "haiku": {"model": "claude-haiku-5-5"},
+    "fable": {"model": "claude-fable-5-2"},
+}
+
+
+def model_args(family: str | None) -> list[str]:
+    if not family:
+        return []
+    table = dict(MODEL_MAP)
+    try:
+        table.update(json.loads(Path(os.environ["AODL_MODEL_MAP"]).read_text()))
+    except (KeyError, OSError, ValueError):
+        pass
+    row = table.get(family) or {"model": family}
+    out = ["--model", row["model"]]
+    if row.get("provider"):
+        out += ["--provider", row["provider"]]
+    return out
+
+
+def spawn_brief(c: dict, node: str, assignee: str) -> str:
+    """What a manager card must do to spawn its runtime children inside the graph."""
+    g = (c.get("topology") or {}).get("graph") or {}
+    byid = {n["id"]: n for n in g.get("nodes", [])}
+    kids = [byid[e["to"]] for e in g.get("edges", []) if e["from"] == node and e["type"] == "manages"
+            and byid.get(e["to"], {}).get("spawn") == "runtime"]
+    if not kids:
+        return ""
+    out = ["", "Spawn your children inside the AODL graph (the dispatcher refuses anything else):"]
+    for k in kids:
+        mark = enforce.marker(c["id"], c["revision"], k["id"])
+        margs = " ".join(model_args(k.get("model")))
+        out.append(f"- exactly {k['per_parent']} cards for node '{k['id']}' ({k.get('model') or 'any model'}): "
+                   f"kanban_create with parents=[your task id], assignee={assignee}"
+                   + (f", model/provider from `{margs}`" if margs else "")
+                   + f", and this as the FIRST line of the body: {mark}")
+        grand = [byid[e["to"]] for e in g.get("edges", []) if e["from"] == k["id"] and e["type"] == "manages"]
+        for gk in grand:
+            out.append(f"  each '{k['id']}' card spawns {gk['per_parent']} '{gk['id']}' cards the same way "
+                       f"(first body line {enforce.marker(c['id'], c['revision'], gk['id'])}, "
+                       f"{gk.get('model') or 'any model'}); put this paragraph in their bodies")
+    out.append("No other child cards, models, counts or merges: they stay unclaimed and are logged as refusals.")
+    return "\n".join(out)
 
 COND = Path(os.environ.get("Z0LIVE_CONDUCTOR", str(Path.home() / ".local/share/z0live/conductor")))
 CAP_NORMAL = 6  # conductor.py CAP["normal"]; past this it needs "turbo" (12)
@@ -103,6 +154,7 @@ def to_kanban(c: dict, assignee: str = "default", dry: bool = False) -> dict:
         raise ValueError("contract has no compiled plan (AODL check failed): " + "; ".join(c.get("issues", [])))
     by_node = {ln["node"]: ln for ln in c["lanes"]}
     nodes = {n["id"]: n for n in c["aodl"]["intentGraph"]["nodes"]}
+    gnodes = {n["id"]: n for n in ((c.get("topology") or {}).get("graph") or {}).get("nodes", [])}
     created: dict[str, str] = {}  # compiler task id -> real card id
     tasks = _with_review_parents(plan["tasks"], c["aodl"]["intentGraph"].get("edges", []))
     order = _topo(tasks)
@@ -111,12 +163,16 @@ def to_kanban(c: dict, assignee: str = "default", dry: bool = False) -> dict:
         node = nodes[t["node"]]
         if node["kind"] in ("humanGate", "memory", "tool"):
             continue  # the user's say goes to TV/phone; memory/tool are inputs, not cards
+        gn = gnodes.get(t["node"], {})
+        if gn.get("spawn") == "runtime":
+            continue  # a parent agent spawns these at run time, inside the graph (spawn_brief); never pre-created
         ln = by_node.get(t["node"], {})
         title = f"[aodl {c['id']}] {ln.get('title') or t['node']}"
         body = (f"AODL contract {c['id']} rev {c['revision']} ({c['pattern_name']}).\n"
                 f"The user's words: {c['utterance']}\n\n{ln.get('brief') or 'Do this step and prove it.'}\n\n"
                 f"Done when:\n- " + "\n- ".join(c["acceptance"]) +
-                f"\n\nContract: {K._path(c['id'])}")
+                f"\n\nContract: {K._path(c['id'])}\n{enforce.marker(c['id'], c['revision'], t['node'])}"
+                + spawn_brief(c, t["node"], assignee))
         if node["kind"] == "verifier":
             body += "\n\nYou are the checker: verify against real output; do not approve merges/deploys (the user's gate)."
         parents = [created[p] for p in t["parents"] if p in created]
@@ -124,8 +180,9 @@ def to_kanban(c: dict, assignee: str = "default", dry: bool = False) -> dict:
                 "--idempotency-key", f"{plan['idempotencyKey'][:24]}:{t['node']}", "--json"]
         for p in parents:
             args += ["--parent", p]
+        args += model_args(gn.get("model"))
         if dry:
-            cards.append({"node": t["node"], "title": title, "parents": parents})
+            cards.append({"node": t["node"], "title": title, "parents": parents, "body": body, "args": args})
             created[t["id"]] = f"dry-{t['node']}"
             continue
         out = subprocess.run(args, capture_output=True, text=True, timeout=60)

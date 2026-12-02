@@ -7,7 +7,7 @@ Say what you want and how: *"best of 3 on the landing page hero, I wanna pick"*,
 across the repos"*, *"dream loop the intro"*. The plugin:
 
 1. parses the agent count, pattern, model family and expected outcome from your words;
-2. builds an AODL (wire id `hotl-0.2`) intent graph for one of 10 orchestration patterns;
+2. builds an AODL (wire id `hotl-0.2`) intent graph for one of 11 orchestration patterns (or a stated tree of agents);
 3. validates it with AODL's own fail-closed validator and compiles it with AODL's Hermes dry-run compiler
    (nothing is re-implemented here; an invalid contract never runs);
 4. decides where you have a say: **taste** calls get 2-3 rendered variants to pick from, **irreversible** steps
@@ -23,8 +23,10 @@ across the repos"*, *"dream loop the intro"*. The plugin:
 |---|---|---|
 | "just do it", "paired" | Solo + check | `paired` |
 | "pipeline", "step by step" | Pipeline | `pipeline` |
-| "swarm of 5", "in parallel", "team of five" | Swarm (fan-out / fan-in) | `cluster` |
-| "best of 3", "council of 3", "race" | Best of N | `parallel` |
+| "create a swarm", "swarm of 5", "in parallel" | Swarm (fan-out / fan-in, bounded dynamic spawn per ir-map `swarm.requires`) | `cluster` |
+| "best of 3", "race" | Best of N | `parallel` |
+| "spin up the council", "council of 5" | Council: members answer, critique each other, a chair decides by quorum | `council` |
+| "1 Opus managing 5 Sonnet managing 5 Haiku each" | Tree: lead + bounded runtime spawn per level, one model per level | `hierarchy` |
 | "refine until it's tight", "loop it" | Maker-critic loop | `paired` |
 | "lead with 4 workers", "star of 4" | Lead + workers (bounded recursion) | `hierarchy` |
 | "craid X" | C(RAID): scouts, analysis, critic, integrate, memory, gated ship | `supervisor` |
@@ -33,6 +35,28 @@ across the repos"*, *"dream loop the intro"*. The plugin:
 
 Every contract is checked against AODL's join table (`encodings/ir-map.json`): its silhouette must be
 `expressible` with the policy kinds and edges the contract actually declares.
+
+## The agent graph, enforced
+
+Every contract carries `topology.graph`: a projection of its AODL intent graph with the parts the spec keeps out of
+the IR (the model and count the user stated). Nodes are `{id, role, model, count, per_parent, spawn}`; edges are
+`{from, to, type}` with type `manages` (delegation, or a plain dependency), `merges` (a dependency into a fan-in
+node) or `verifies` (verification/critique into a verifier). Kanban cards made from a contract carry the line
+`[aodl-node <contract>@<rev>/<node>]`; a manager spawns its runtime children with the same line.
+
+The kanban dispatcher holds every such card to its graph through the `kanban_pre_claim` hook
+([`aodl_flow/enforce.py`](aodl_flow/enforce.py)): a child with no node, an unknown node, a parent link that is not a
+declared edge (two or more = an undeclared merge), more cards than a node's `count` / `per_parent`, or a model that
+is not the node's model family stays unclaimed. The reason lands as a `claim_deferred` task event and in
+`~/.local/state/aodl-flow/refusals.jsonl`. `kanban_create` calls are checked the same way before the card is
+written. Cards with no AODL marker and no marked parent are never touched.
+
+The dispatcher runs in the gateway's root home, so install the slim `enforce/` plugin there (hook only, no tools):
+
+```bash
+ln -s /path/to/hermes-aodl/enforce ~/.hermes/plugins/aodl-enforce
+hermes plugins enable aodl-enforce      # in the root home; then restart the gateway
+```
 
 ## Install
 

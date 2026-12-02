@@ -45,12 +45,12 @@ class Graph:
         self.labels[ident] = label or ident
         return ident
 
-    def edge(self, relation: str, frm: str, to: str, retries: int = 0) -> None:
+    def edge(self, relation: str, frm: str, to: str, retries: int = 0, depth: int = 0) -> None:
         self.edges.append({
             "id": f"e-{frm}-{to}-{relation}", "relation": relation, "from": frm, "to": to,
             "fromPort": "out", "toPort": "in",
             "delivery": {"order": "ordered", "idempotent": True, "timeoutMs": 60000, "maxRetries": retries},
-            "authority": {"grant": ["execute"], "delegationDepth": 0},
+            "authority": {"grant": ["execute"], "delegationDepth": depth},
             "provenance": {"sourceHash": self.hash},
         })
 

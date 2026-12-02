@@ -94,8 +94,12 @@ def b_fanout(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
     g.node("check", "verifier", "check the merged result")
     g.edge("verification", "synth", "check", retries=1)
     lanes.append({"node": "synth", "role": "synth", "title": "merge parts"})
-    return Built(static(["fanout", "reducer"], "reducer", reducer="synth"),
-                 {"budgets": _budget(n + 1), "termination": {"on": "verifier.succeeded"}}, lanes)
+    # encodings/ir-map.json topologies.swarm.requires: policies.dynamic.allowed, finite maxChildren and maxDepth, a
+    # reserved budget. Swarm is bounded dynamic spawn in the IR; the silhouette still draws as cluster.
+    pol = static(["fanout", "reducer"], "reducer", reducer="synth")
+    pol["dynamic"] = {"allowed": True, "maxChildren": n, "maxDepth": 1}
+    return Built(pol, {"budgets": _budget(n + 1, children=n), "termination": {"on": "verifier.succeeded"}}, lanes,
+                 ["swarm: bounded dynamic spawn, maxChildren=%d, maxDepth=1 (ir-map swarm.requires)" % n])
 
 
 def b_best_of_n(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
@@ -138,7 +142,9 @@ def b_critic_loop(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
                  [f"bounded at {rounds} rounds"])
 
 
-def b_supervisor(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
+def b_supervisor(g: Graph, n: int, harness: str | None, taste: bool, levels: list[dict] | None = None) -> Built:
+    if levels:
+        return _tree(g, levels, harness)
     n = max(2, n)
     g.node("lead", "task", "lead: plans, hands out, merges")
     g.node("check", "verifier", "check the merged result")
@@ -152,6 +158,70 @@ def b_supervisor(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
     pol["dynamic"] = {"allowed": True, "maxChildren": n, "maxDepth": 1}
     return Built(pol, {"budgets": _budget(n + 1, children=n), "termination": {"on": "verifier.succeeded"}}, lanes,
                  ["delegation is bounded: maxChildren=%d, maxDepth=1" % n])
+
+
+def level_ids(k: int) -> list[str]:
+    """Node ids for a k-level tree: lead, mgr1..mgr(k-2), worker."""
+    if k == 1:
+        return ["lead"]
+    return ["lead"] + [f"mgr{i}" if k > 3 else "mgr" for i in range(1, k - 1)] + ["worker"]
+
+
+def tree_total(levels: list[dict]) -> int:
+    total, width = 0, 1
+    for lv in levels:
+        width *= int(lv["count"])
+        total += width
+    return total
+
+
+def _tree(g: Graph, levels: list[dict], harness: str | None) -> Built:
+    """ir-map topologies.hierarchy: policies.kinds recursion, typical edge delegation, finite maxChildren/maxDepth.
+    One IR node per level (a level is a bounded dynamic spawn of `count` children per parent, spec hotl-0.2 s.65);
+    model names stay out of the IR (spec: core excludes vendor/model names) and live in the contract's graph."""
+    ids = level_ids(len(levels))
+    lanes = []
+    for i, (nid, lv) in enumerate(zip(ids, levels)):
+        role = "synth" if i < len(levels) - 1 else "work"
+        g.node(nid, "executor" if harness else "task", f"{lv.get('model') or 'agent'} x{lv['count']}"
+               + (" per parent" if i else ""), harness)
+        if i:
+            g.edge("delegation", ids[i - 1], nid, depth=len(levels) - i)
+        lanes.append({"node": nid, "role": role, "title": (f"{lv.get('model') or 'agent'} lead" if i == 0 else
+                      f"{lv['count']} {lv.get('model') or 'agent'} per {ids[i - 1]}"),
+                      "model": lv.get("model"), "count": int(lv["count"])})
+    total = tree_total(levels)
+    roots = int(levels[0]["count"])
+    per = max([int(lv["count"]) for lv in levels[1:]] or [1])
+    pol = static(["recursion", "fanout"] if len(levels) > 1 else ["sequence"], "all")
+    if len(levels) > 1:
+        pol["dynamic"] = {"allowed": True, "maxChildren": per, "maxDepth": len(levels) - 1}
+    return Built(pol, {"budgets": _budget(total, children=total - roots), "termination": {"on": "observed"}}, lanes,
+                 ["tree: " + " -> ".join(f"{lv['count']} {lv.get('model') or 'agent'}" for lv in levels)
+                  + f" = {total} agents; maxChildren={per}, maxDepth={len(levels) - 1}"])
+
+
+def b_council(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
+    """ir-map topologies.council: kinds fanout + reducer, fanIn quorum, nodes executor + verifier, edges dependency +
+    critique. Members answer independently, each critiques the next (the ring), a chair tallies the quorum."""
+    n = max(3, n)
+    q = n // 2 + 1
+    g.node("intent", "task", "the question for the council")
+    g.node("chair", "task", f"chair: tally a quorum of {q} of {n}")
+    lanes = []
+    for i in range(1, n + 1):
+        m = g.node(f"m{i}", "executor", f"member {i}", harness)
+        g.edge("dependency", "intent", m)
+        g.edge("dependency", m, "chair")
+        lanes.append({"node": m, "role": "member", "title": f"council member {i} of {n}"})
+    for i in range(1, n + 1):
+        g.edge("critique", f"m{i}", f"m{i % n + 1}")
+    g.node("check", "verifier", "check the decision against the question")
+    g.edge("verification", "chair", "check", retries=1)
+    lanes.append({"node": "chair", "role": "synth", "title": f"chair: quorum {q} of {n}"})
+    return Built(static(["fanout", "reducer"], "quorum", quorum=q),
+                 {"budgets": _budget(n + 1), "termination": {"on": "verifier.succeeded"}}, lanes,
+                 [f"council: quorum {q} of {n}; critique ring between members"])
 
 
 def b_craid(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
@@ -231,11 +301,16 @@ PATTERNS: dict[str, Pattern] = {p.id: p for p in [
             "Parts that share design decisions (agents contradict each other; merge pain).",
             4, b_fanout, "examples/valid/fanout-fanin.json; policies.fanIn reducer"),
     Pattern("best_of_n", "Best of N", ("best of", "candidates", "options", "variants", "race", "voting", "compete",
-                                       "bake-off", "bakeoff", "shootout", "council", "jury"),
+                                       "bake-off", "bakeoff", "shootout"),
             "Several agents attempt the same brief; a judge (or the user) keeps the best.",
             "Hard problems with a checkable answer, or when quality varies a lot run to run.",
             "Cheap deterministic tasks (N times the cost for the same answer).",
             3, b_best_of_n, "examples/valid/market.json minus payment; fanIn any + verifier"),
+    Pattern("council", "Council (quorum)", ("council", "jury", "panel of experts", "committee", "the council"),
+            "Several members answer on their own, critique each other, and a chair decides by majority.",
+            "Judgment calls with no single checkable answer: design reviews, risk calls, choosing an approach.",
+            "Work that splits into parts (use a swarm) or has a test that settles it (best of N).",
+            4, b_council, "encodings/ir-map.json topologies.council (fanout + reducer, fanIn quorum)"),
     Pattern("critic_loop", "Maker-critic loop", ("loop", "iterate", "refine", "polish", "until", "critic",
                                                  "review loop", "evaluator", "keep going"),
             "One agent makes, a critic says what is wrong, repeat a bounded number of rounds.",

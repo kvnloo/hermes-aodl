@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-SILHOUETTE = {"solo": "paired", "critic_loop": "paired", "pipeline": "pipeline", "fanout": "cluster",
+SILHOUETTE = {"council": "council", "solo": "paired", "critic_loop": "paired", "pipeline": "pipeline", "fanout": "cluster",
               "best_of_n": "parallel", "supervisor": "hierarchy", "dream_loop": "supervisor", "craid": "supervisor",
               "mesh": "cluster", "auction": "parallel"}
 # silhouette node 0 = the hub: which lane role sits there (None = the first lane)
@@ -41,10 +41,29 @@ def check(sil: str, doc: dict, aodl_root: str) -> tuple[bool, str]:
     return True, "tau ok"
 
 
-def pick(pattern: str, doc: dict, aodl_root: str) -> dict:
+def requires(row: str, doc: dict, aodl_root: str) -> tuple[bool, str]:
+    """A not-inferred ir-map row (swarm) never draws, but its `requires` list says what the IR must declare."""
+    t = ir_map(aodl_root)["topologies"].get(row) or {}
+    dyn = doc["policies"].get("dynamic") or {}
+    have = {"policies.dynamic.allowed": bool(dyn.get("allowed")),
+            "finite maxChildren": isinstance(dyn.get("maxChildren"), int) and dyn["maxChildren"] >= 1,
+            "finite maxDepth": isinstance(dyn.get("maxDepth"), int) and dyn["maxDepth"] >= 1,
+            "reserved budget": bool((doc.get("constraints") or {}).get("budgets"))}
+    miss = [r for r in t.get("requires") or [] if not have.get(r, False)]
+    return (not miss, f"{row}.requires ok" if not miss else f"{row}: missing {miss}")
+
+
+def pick(pattern: str, doc: dict, aodl_root: str, said: str | None = None) -> dict:
     sil = SILHOUETTE.get(pattern, "unknown")
     try:
         ok, why = check(sil, doc, aodl_root)
     except (OSError, ValueError, KeyError) as e:
         ok, why = False, f"ir-map unavailable: {e}"
-    return {"id": sil if ok else "unknown", "wanted": sil, "tau": why, "hub": HUB_ROLE.get(sil)}
+    out = {"id": sil if ok else "unknown", "wanted": sil, "tau": why, "hub": HUB_ROLE.get(sil)}
+    if pattern == "fanout" and said and "swarm" in said.lower():
+        try:
+            rok, rwhy = requires("swarm", doc, aodl_root)
+        except (OSError, ValueError, KeyError) as e:
+            rok, rwhy = False, f"ir-map unavailable: {e}"
+        out.update({"asked": "swarm", "requires": rwhy, "requires_ok": rok})
+    return out

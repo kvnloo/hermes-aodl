@@ -13,9 +13,10 @@ import sys
 import time
 from pathlib import Path
 
+from . import graph as G
 from . import patterns, say, topology
 from .ir import Graph, safe_id, sha256
-from .parse import Request, parse
+from .parse import MAX_TREE, Request, parse
 
 AODL_CANDIDATES = ("~/aodl", "~/src/aodl", "~/code/aodl", "~/workspace/repos/aodl", "~/workspace/aodl")
 
@@ -139,9 +140,17 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
         n = min(req.agents or decision["default_variants"], decision["max_variants"])
     created = time.time()
     cid = safe_id(time.strftime("c%m%d-%H%M%S", time.localtime(created)) + "-" + pid, "c")
+    base, k = cid, 1
+    while _path(cid).exists():  # two asks in one second must not overwrite each other's contract (and graph)
+        k += 1
+        cid = f"{base}-{k}"
     src_hash = sha256({"text": text, "pattern": pid, "n": n, "t": int(created)})
     g = Graph(cid, f"aodl-flow:{source}", src_hash)
-    built = pat.build(g, n, req.harness, decision["taste"])
+    levels = req.levels if pid == "supervisor" else None
+    if levels:
+        built = pat.build(g, n, req.harness, decision["taste"], levels=levels)
+    else:
+        built = pat.build(g, n, req.harness, decision["taste"])
     _gate_tail(g, decision)
     if decision["attention"]:
         built.constraints["budgets"]["attention"] = max(built.constraints["budgets"].get("attention", 0),
@@ -157,6 +166,8 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
             compile_issues = [str(i) for i in ci]
     except Exception as e:  # spec missing/broken: say so, never pretend it validated
         issues = [f"spec unavailable: {e}"]
+    if levels and n > MAX_TREE:
+        issues.append(f"a tree of {n} agents is over the {MAX_TREE}-agent limit; say a smaller tree")
 
     goal = text  # the user's whole sentence is the job; an "I want ..." clause is an acceptance check, not the goal
     history = ""
@@ -172,6 +183,9 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
         if history and ln["role"] in ("candidate", "critic"):
             brief += history
         lanes.append({**ln, "label": g.labels.get(ln["node"], ln["node"]), "brief": brief})
+    agent_graph = G.project(doc, lanes, levels)
+    graph_issues = [f"graph: {i}" for i in G.check(agent_graph)]
+    issues += graph_issues
     contract = {
         "id": cid, "created": created, "source": source, "utterance": text, "goal": text, "request": req.as_dict(),
         "pattern": pid, "pattern_name": pat.name, "pattern_plain": pat.plain, "why": why, "agents": n,
@@ -180,7 +194,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
         "say": decision, "notes": built.notes,
         "valid": not issues and not compile_issues, "issues": issues + compile_issues,
         "aodl": doc, "plan": plan, "lanes": lanes, "revision": 0, "status": "drafted", "feedback": [],
-        "topology": topology.pick(pid, doc, aodl_root),
+        "topology": {**topology.pick(pid, doc, aodl_root, said=req.pattern_said), "graph": agent_graph},
     }
     save(contract)
     return contract
@@ -196,6 +210,9 @@ def _brief(goal: str, ln: dict, pid: str, n: int) -> str:
                 "Reject broken renders. Rank the rest with one line of reason each. Do not pick for the user on taste.")
     if role == "synth":
         return f"{goal}\nMerge the parts into one result; resolve conflicts; list anything left undone."
+    if role == "member":
+        return (f"{goal}\nYou are one of {n} council members ({ln['title']}). Answer on your own first, with reasons; "
+                "then critique the next member's answer. The chair decides by majority quorum.")
     if role == "scout":
         return f"{goal}\nResearch one source family ({ln['title']}); return cited findings only."
     if role == "gate":

@@ -1,0 +1,13 @@
+name: aodl-enforce
+version: "0.1.0"
+manifest_version: 1
+kind: standalone
+description: "Dispatcher-side AODL graph enforcement only (no tools, no chat hooks): a kanban card bound to an AODL contract ([aodl-node ...] marker, or a child of such a card) that is off its contract's agent graph stays unclaimed, with the reason logged. Inert for cards without an AODL contract. Install where the kanban dispatcher runs (the gateway's root home); the full `aodl` plugin is for the profiles that talk to the user."
+author: "kvnloo"
+license: MIT
+homepage: "https://github.com/kvnloo/hermes-aodl"
+tags: ["aodl", "kanban", "enforcement"]
+requires_env: []
+requires_hermes: ">=0.21.5"
+provides_tools: []
+provides_hooks: ["kanban_pre_claim"]
