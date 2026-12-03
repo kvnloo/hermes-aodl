@@ -63,7 +63,9 @@ def main():
 def smoke(TMP: Path):
     ctx = load()
     assert set(ctx.tools) == {"aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates",
-                              "aodl_patterns"}, ctx.tools
+                              "aodl_patterns", "aodl_workflows"}, ctx.tools
+    wf = json.loads(ctx.tools["aodl_workflows"][0]({"query": "dream loop this hero shot"}))
+    assert wf["match"] and wf["match"]["id"] == "dream-loop" and wf["match"]["owner"] == "director", wf
     assert "pre_llm_call" in ctx.hooks and "aodl" in ctx.commands
 
     pats = call(ctx, "aodl_patterns")["patterns"]

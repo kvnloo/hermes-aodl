@@ -35,13 +35,13 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from aodl_flow import contract as K  # noqa: E402
-from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim  # noqa: E402
+from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim, workflows  # noqa: E402
 from aodl_flow.parse import has_orchestration_signal  # noqa: E402
 
 log = logging.getLogger(__name__)
 TOOLSET = "aodl"
 DEFAULTS = {"aodl_root": "", "assignee": "", "tv_base": surfaces.TV_BASE, "auto_show": True,
-            "numlock_mode": numlock.DEFAULT_MODE}
+            "numlock_mode": numlock.DEFAULT_MODE, "workflows_path": ""}
 
 
 def _this_profile() -> str:
@@ -96,6 +96,13 @@ CANDS_SCHEMA = {"name": "aodl_candidates", "description": "Attach a round's rend
                                "properties": {"id": {"type": "string"},
                                               "files": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
                                               "labels": {"type": "array", "items": {"type": "string"}}}}}
+WORKFLOWS_SCHEMA = {"name": "aodl_workflows", "description": (
+    "The workflow dictionary: every recurring job type across the fleet with its owner bot, the AODL pattern it runs "
+    "as, its skills and repos. Pass the user's words as query to find the matching workflow (which bot owns it, "
+    "which pattern); omit query for the full list."),
+    "parameters": {"type": "object", "additionalProperties": False, "properties": {
+        "query": {"type": "string", "description": "the user's words or a job type; omit for all"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 60, "default": 10}}}}
 PATTERNS_SCHEMA = {"name": "aodl_patterns", "description": "The orchestration patterns, in plain words, with when "
                    "each helps and when it wastes effort.", "parameters": {"type": "object", "properties": {}}}
 
@@ -110,6 +117,7 @@ def _brief(c: dict) -> dict:
             "say": K.summary(c), "lanes": [{"title": l["title"], "role": l["role"], "state": l.get("state")}
                                            for l in c["lanes"]],
             "dispatch": {k: v for k, v in (c.get("dispatch") or {}).items() if k != "text"},
+            "workflow": c.get("workflow"),
             "next_round": c.get("next_round")}
 
 
@@ -141,7 +149,7 @@ def register(ctx) -> None:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
                         outcome=args.get("outcome"), harness=args.get("harness"), aodl_root=cfg("aodl_root"),
-                        source="tool")
+                        source="tool", workflows_path=cfg("workflows_path"))
             extra = go(c, args.get("target") or "auto")
             return _j({**_brief(K.load(c["id"])), **extra})
         except Exception as e:  # noqa: BLE001
@@ -151,7 +159,8 @@ def register(ctx) -> None:
     def plan(args: dict, **_kw) -> str:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
-                        outcome=args.get("outcome"), aodl_root=cfg("aodl_root"), source="plan")
+                        outcome=args.get("outcome"), aodl_root=cfg("aodl_root"), source="plan",
+                        workflows_path=cfg("workflows_path"))
             return _j({**_brief(c), "target_if_run": dispatch.auto_target(c)})
         except Exception as e:  # noqa: BLE001
             return _j({"error": f"{type(e).__name__}: {e}"})
@@ -203,6 +212,15 @@ def register(ctx) -> None:
                                  "runs_in_hermes": p.runnable, "runs_as": p.fallback or p.id, "spec": p.source}
                                 for p in patterns.PATTERNS.values()]})
 
+    def wfs(args: dict, **_kw) -> str:
+        try:
+            rows = workflows.search(args.get("query") or "", cfg("workflows_path"), int(args.get("limit") or 10))
+            best = workflows.match(args["query"], cfg("workflows_path")) if args.get("query") else None
+            return _j({"match": workflows.brief(best), "workflows": rows,
+                       "source": "kvnloo/home map/workflows.json (bundled copy when the home checkout is absent)"})
+        except Exception as e:  # noqa: BLE001
+            return _j({"error": f"{type(e).__name__}: {e}"})
+
     def hint(session_id: str = "", user_message: Any = None, **_kw):
         """3 lines of user-message context, only when relevant."""
         try:
@@ -238,9 +256,9 @@ def register(ctx) -> None:
             return "\n\n".join(K.summary(dispatch.sync(c)) + f"\n  id {c['id']} · {c.get('status')}" for c in cs) \
                 or "No AODL contracts yet. Try: /aodl best of 3 on the TV home view, I wanna pick"
         if raw.startswith("plan "):
-            c = K.build(raw[5:], aodl_root=cfg("aodl_root"), source="command")
+            c = K.build(raw[5:], aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
             return K.summary(c) + f"\n  id {c['id']} (not started; /aodl {raw[5:]} to run)"
-        c = K.build(raw, aodl_root=cfg("aodl_root"), source="command")
+        c = K.build(raw, aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
         extra = go(c, "auto")
         tv = extra.get("tv") or {}
         return (K.summary(c) + f"\n  id {c['id']} · sent to {(extra.get('dispatch') or {}).get('target', 'nowhere')}"
@@ -258,6 +276,8 @@ def register(ctx) -> None:
                       description="Show a round's variants on TV + phone", emoji="🖼️")
     ctx.register_tool(name="aodl_patterns", toolset=TOOLSET, schema=PATTERNS_SCHEMA, handler=pats,
                       description="Orchestration patterns in plain words", emoji="📚")
+    ctx.register_tool(name="aodl_workflows", toolset=TOOLSET, schema=WORKFLOWS_SCHEMA, handler=wfs,
+                      description="Workflow dictionary: owner bot + pattern per job type", emoji="🗂️")
     def numlock_mode() -> str:
         return numlock.mode_of(cfg("numlock_mode"))
 

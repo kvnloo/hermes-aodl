@@ -23,6 +23,19 @@ implicit fan-in, a reviewer holding merge rights, payment).
 Avoid swarms for parts that share design decisions: agents contradict each other and the merge costs more
 than the parallelism saved. Give those parts one writer.
 
+## The workflow dictionary
+
+Every recurring kind of job (upstream PR, dream loop, disk cleanup, release, ...) has a row in the workflow
+dictionary: owner bot, pattern, skills, repos, and how its past cards went. Source: kvnloo/home
+`map/WORKFLOWS.md` / `map/workflows.json`; the plugin bundles a slim copy in `data/workflows.json` and prefers
+the home copy when it is checked out (config `workflows_path` or `$AODL_WORKFLOWS` override both).
+
+- Your named pattern always wins. A taste call is still a dream loop.
+- When you name no pattern and your words hit one of a workflow's trigger phrases, that workflow's pattern is
+  used and the summary says which workflow and owner bot. A loose word overlap is recorded on the contract
+  (`workflow.match = weak`) but never changes the pattern.
+- `aodl_workflows` looks a job type up: which bot owns it and how it runs.
+
 ## Where you have a say
 
 The AODL intent-contract profile puts it as *automate unwanted friction, preserve chosen challenge*:

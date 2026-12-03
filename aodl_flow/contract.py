@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import patterns, say, topology
+from . import patterns, say, topology, workflows
 from .ir import Graph, safe_id, sha256
 from .parse import Request, parse
 
@@ -54,8 +54,8 @@ def _load_spec(root: str):
 
 # --- pattern choice -------------------------------------------------------------------------------------------
 
-def choose(req: Request, decision: dict) -> tuple[str, str]:
-    """(pattern id, why). The user's words win; then taste; then size."""
+def choose(req: Request, decision: dict, wf: dict | None = None) -> tuple[str, str]:
+    """(pattern id, why). The user's words win; then taste; then a strong workflow-dictionary match; then size."""
     if req.pattern:
         p = patterns.get(req.pattern)
         if not p.runnable:
@@ -66,6 +66,13 @@ def choose(req: Request, decision: dict) -> tuple[str, str]:
         return req.pattern, f"you said '{req.pattern_said or p.name}'"
     if decision["taste"]:
         return "dream_loop", f"taste call ({req.taste or 'you want to pick'}) -> render variants, you pick"
+    if wf and wf.get("match") == "strong" and wf.get("pattern") in patterns.PATTERNS:
+        wp = patterns.get(wf["pattern"])
+        pid = wp.id if wp.runnable else wp.fallback
+        solo_vs_many = pid == "solo" and (req.many or (req.agents or 1) > 1)
+        if not solo_vs_many and pid != "dream_loop":
+            return pid, (f"'{wf['hit']}' is the {wf['name']} workflow (owner {wf.get('owner')}) -> "
+                         f"{patterns.get(pid).name}")
     if req.agents is None and req.many:
         return "fanout", (f"you said '{next((s for s in req.said if s), 'agents')}' (agents, no number) -> swarm of "
                           f"{default_agents(req, 'fanout')}, never one agent")
@@ -120,12 +127,17 @@ def _gate_tail(g: Graph, decision: dict) -> None:
 
 
 def build(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None,
-          harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat") -> dict:
+          harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat",
+          workflows_path: str = "") -> dict:
     req = parse(text, agents=agents, pattern=pattern, outcome=outcome)
     if harness:
         req.harness = harness
     decision = say.decide(text, req.taste, req.wants_pick, req.hands_off)
-    pid, why = choose(req, decision)
+    try:
+        wf = workflows.match(text, workflows_path)
+    except Exception:  # noqa: BLE001 - the dictionary is advice; a broken copy must never stop a contract
+        wf = None
+    pid, why = choose(req, decision, wf)
     if pid == "dream_loop" and not decision["taste"] and not req.hands_off:
         # saying "dream loop" is itself asking to pick: the loop's humanGate is the point
         decision["taste"] = True
@@ -181,6 +193,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
         "valid": not issues and not compile_issues, "issues": issues + compile_issues,
         "aodl": doc, "plan": plan, "lanes": lanes, "revision": 0, "status": "drafted", "feedback": [],
         "topology": topology.pick(pid, doc, aodl_root),
+        "workflow": workflows.brief(wf),
     }
     save(contract)
     return contract
@@ -264,6 +277,10 @@ def summary(c: dict) -> str:
              f"  your say: " + "; ".join(c["say"]["why"])]
     work = [l for l in c["lanes"] if l["role"] != "gate"]
     lines.append("  lanes: " + ", ".join(l["title"] for l in work))
+    wf = c.get("workflow")
+    if wf and wf.get("match") == "strong":
+        lines.append(f"  workflow: {wf['name']} (owner {wf.get('owner')}; skills "
+                     + (", ".join(wf.get("skills") or []) or "none listed") + ")")
     if gates:
         lines.append("  waits for your yes/no before: " + ", ".join(gates))
     lines.append("  AODL check: " + ("valid + compiles to Hermes kanban" if c["valid"] else
