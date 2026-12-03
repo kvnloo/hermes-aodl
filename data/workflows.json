@@ -1,0 +1,1356 @@
+{
+ "schema": "workflow-dictionary/1",
+ "built": "2026-12-03",
+ "rule": "A pattern is how agents are wired (hermes-aodl patterns.py); a silhouette is how AODL draws it (aodl encodings/ir-map.json). Card counts and success rates are local kanban history, not proof AODL ran the workflow.",
+ "workflows": [
+  {
+   "id": "route-to-owner",
+   "name": "Route an ask to its owner bot",
+   "plain": "Classify Kevin's ask against bot-routing.yaml, card it to the owner with his words, relay the verified result.",
+   "owner": "tek",
+   "pattern": "supervisor",
+   "silhouette": "hierarchy",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "send it to the right bot",
+    "why is tek doing it",
+    "continue the same card"
+   ],
+   "skills": [
+    "owner-standing-rules",
+    "owner-task-routing",
+    "owner-ask-ledger",
+    "find-existing",
+    "kanban-verification-cards",
+    "owner-turn-closure",
+    "fleet-chief-of-staff"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "home",
+    "hermes-agent",
+    "hermes-machines"
+   ],
+   "rules": [
+    "Classify first: film and visual iteration to director, host/config to pc, other work by live routing policy. Split mixed asks, append follow-ups to the existing card, send exact intent and verify outputs before relaying."
+   ],
+   "status": "built — owner-task-routing, bot-routing.yaml and director cards exist; end-to-end compliance varies.; documented practice",
+   "cards": null
+  },
+  {
+   "id": "ask-intake",
+   "name": "Ask intake and independent done-check",
+   "plain": "Every Kevin message becomes an ask card; work cards are its parents; a separate check proves done before close.",
+   "owner": "tek",
+   "pattern": "critic_loop",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [],
+   "skills": [],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/civ-gamification",
+    "kvnloo/z0live",
+    "kvnloo/noop",
+    "nousresearch/hermes-agent"
+   ],
+   "rules": [
+    "Cards for complex tracked work or changes to Hermes itself. Use comments for follow-ups; keep the ask ledger distinct from executable dispatch. Count meaningful work by status and owner; size worker capacity by hardware, not an arbitrary count. Code cards name the durable target, user entry point and proof."
+   ],
+   "status": "built — home docs/KANBAN.md specifies hygiene and WIP rules; live intake compliance was not verified.",
+   "cards": 188
+  },
+  {
+   "id": "ask-audit",
+   "name": "Dropped-ask and decision audit",
+   "plain": "Sweep history, cards and receipts in parallel for asks that stalled or closed without proof; reconcile.",
+   "owner": "tek",
+   "pattern": "fanout",
+   "silhouette": "cluster",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "what did I ask you",
+    "what slipped",
+    "everything still unfinished",
+    "read all my messages"
+   ],
+   "skills": [
+    "owner-context-sweep",
+    "personal-corpus-distillation",
+    "owner-ask-ledger",
+    "owner-idea-inventory",
+    "owner-decision-board",
+    "owner-turn-closure"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [
+    "Scope the window, reconcile owner turns across profiles, preserve exact intent and check fulfillment against replies and artifacts. Distinguish superseded, dropped, fulfilled and unknown. Exclude relays, compaction prompts and runtime notices."
+   ],
+   "status": "built — audit/recovery tools and delivered censuses exist; archive coverage remains bounded.",
+   "cards": 279
+  },
+  {
+   "id": "approval-triage",
+   "name": "Batched approvals and blocker triage",
+   "plain": "Collect what truly waits on Kevin into one rolling card per lane (what/why/risk/undo); everything else proceeds.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [],
+   "skills": [
+    "unattended-no-approval",
+    "owner-ask-ledger",
+    "hermes-agent",
+    "owner-task-routing",
+    "sysgraph-dependency-map"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/z0live",
+    "kvnloo/hermes-agent",
+    "kvnloo/limitless",
+    "kvnloo/hermes-rlm"
+   ],
+   "rules": [
+    "Aggregate true gates, use one plain decision with consequences and undo/proof, respect prior answers, route permissions to pc, continue ungated work."
+   ],
+   "status": "partly — held approvals and cross-profile delivery exist; Dec 2 complaints indicate remaining presentation and triage gaps.",
+   "cards": 281
+  },
+  {
+   "id": "blocked-card-recovery",
+   "name": "Park or resume a blocked card",
+   "plain": "Park once with the exact wake condition; resume only on fresh proof; never re-block in a loop.",
+   "owner": "tek",
+   "pattern": "solo",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "why is it blocked",
+    "unblock once it is ready",
+    "stop looping",
+    "continue the card"
+   ],
+   "skills": [
+    "kanban-park-not-loop",
+    "unattended-no-approval",
+    "kanban-verification-cards",
+    "owner-turn-closure"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [],
+   "status": null,
+   "cards": null
+  },
+  {
+   "id": "dream-loop",
+   "name": "Dream loop (taste iteration)",
+   "plain": "Director renders materially different variants, an independent critic filters, Kevin picks from at most 3, repeat.",
+   "owner": "director",
+   "pattern": "dream_loop",
+   "silhouette": "supervisor",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "dream loop this",
+    "every version looks the same",
+    "B but warmer",
+    "make it match the reference"
+   ],
+   "skills": [
+    "owner-task-routing",
+    "dream-loop",
+    "taste-skill-surfaces",
+    "comparative-visual-build-audits",
+    "unattended-no-approval",
+    "rendered-ui-qualification",
+    "chatgpt-image-generation",
+    "experiment-ledgers"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/aodl",
+    "kvnloo/hermes-aodl",
+    "kvnloo/eeg-tapestry",
+    "kvnloo/flowstate",
+    "kvnloo/local-work-backup"
+   ],
+   "rules": [
+    "Director loads the dream-loop skill, uses an approved target, locks comparison settings, renders materially different alternatives and uses an independent critic.",
+    "AODL owner-choice rounds show at most three options and Kevin picks or redirects; not a universal limit on background renders or benchmark images.",
+    "Keep prior rounds and native-density proof. A critic preference is not owner acceptance."
+   ],
+   "status": "built — project rounds and owner picks in dreamloop-audit/SYNTHESIS.md; home#247 codifies director routing. TV review is separate and partial.; built — taste-skill atlas and atlas-engine exist; deployment parity depends on the actual host and pin.; documented practice",
+   "cards": 80
+  },
+  {
+   "id": "film",
+   "name": "Make or recut a product film",
+   "plain": "Director pipeline: brief, cut, render, dream-loop the look, playback proof on the real surface.",
+   "owner": "director",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "make a demo video",
+    "recut the intro",
+    "make the hook faster",
+    "launch film"
+   ],
+   "skills": [
+    "demo-video-director",
+    "fframes-video-via-fframestudio",
+    "film-music-shortlist",
+    "fframes-workflow-evidence",
+    "deterministic-browser-film-render",
+    "owner-task-routing",
+    "unattended-no-approval",
+    "principle-prove-it-works"
+   ],
+   "repos": [
+    "kvnloo/launch-videos",
+    "kvnloo/z0live",
+    "kvnloo/hermes-android",
+    "kvnloo/content-factory",
+    "kvnloo/home",
+    "kvnloo/lanes-kit"
+   ],
+   "rules": [
+    "Reuse Tern and FFRames when appropriate; use actual footage, keep themes coordinated, review the cut, verify playback and distinguish approval to publish from approval to render."
+   ],
+   "status": "built — director profile, production tools and video iteration records exist; particular cuts still need acceptance.; documented practice",
+   "cards": 101
+  },
+  {
+   "id": "best-of-n",
+   "name": "Best of N / lane qualification",
+   "plain": "Same brief to N agents or models; a judge scores against fixed checks; keep the winner.",
+   "owner": "tek",
+   "pattern": "best_of_n",
+   "silhouette": "parallel",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "which harness should do it",
+    "check the quota",
+    "run the same brief on both"
+   ],
+   "skills": [
+    "token-thrifty-agent-routing",
+    "agent-harness-capability-verification",
+    "terminal-agent-orchestration",
+    "evidence-backed-harness-evaluation",
+    "hermes-api-only-worker",
+    "model-usage-adapter-audit",
+    "unattended-no-approval",
+    "boat-trace-agentsview"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/hermes-rsi",
+    "kvnloo/z0live",
+    "kvnloo/oss-factory",
+    "kvnloo/hermes-rlm",
+    "aodl"
+   ],
+   "rules": [
+    "For a true bake-off give each candidate the same brief, judge against common evidence and keep the winner; explicit owner choice routes to the owner-choice flow. Keep candidate count separate from research count."
+   ],
+   "status": "partly — runtime lists support, but only standalone contract located was cancelled after misclassification; owner picks are separately evidenced in dream loop.; documented practice",
+   "cards": 93
+  },
+  {
+   "id": "council",
+   "name": "Council review",
+   "plain": "Diverse advisory seats answer one question; adjudicate by quorum. Runs as best-of-N in Hermes today.",
+   "owner": "tek",
+   "pattern": "council",
+   "silhouette": "council",
+   "runs_in_hermes": false,
+   "fallback": "best_of_n",
+   "triggers": [],
+   "skills": [
+    "abab-meta-research"
+   ],
+   "repos": [
+    "aodl",
+    "hermes-aodl",
+    "z0evals"
+   ],
+   "rules": [
+    "Use distinct perspectives or model roles, preserve disagreement and let a lead/judge reconcile against evidence. Select this for ambiguous decisions, not deterministic chores."
+   ],
+   "status": "built — council skill, historical usage and UI references exist; not a separately listed runtime pattern in aodl_patterns.; recommended; distinct plugin pattern in open PR",
+   "cards": null
+  },
+  {
+   "id": "hill-climb",
+   "name": "Maker-critic hill climb",
+   "plain": "Maker revises against a fixed rubric or referee for bounded rounds until the critic passes.",
+   "owner": "evolve",
+   "pattern": "critic_loop",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "hill climb this",
+    "autoresearch",
+    "make it faster without making it worse",
+    "run the council"
+   ],
+   "skills": [
+    "council-autoresearch-loops",
+    "benchmark-checklist",
+    "benchmark-driven-development",
+    "code-performance-hill-climb",
+    "model-lane-hill-climb",
+    "inference-hillclimb-agent-runs",
+    "experiment-ledgers",
+    "bounded-promotion-evidence-ledger"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "aodl",
+    "hermes-aodl",
+    "home"
+   ],
+   "rules": [
+    "Set a user-grounded rubric and baseline, make attributable changes, use independent scoring and bound rounds. Use fixed or held-out checks to test changes to the rubric itself. Use dream loop if owner taste decides."
+   ],
+   "status": "built — AODL critic contracts and separately evidenced project iterations exist; not all contracts delivered.; documented practice",
+   "cards": 9
+  },
+  {
+   "id": "swarm-research",
+   "name": "Swarm research / prior-art search",
+   "plain": "Fan out across repos and sources, merge into one reuse decision before building.",
+   "owner": "tek",
+   "pattern": "fanout",
+   "silhouette": "cluster",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "look through all the options",
+    "find the OSS that already does it",
+    "compare our repos"
+   ],
+   "skills": [
+    "owner-context-sweep",
+    "find-existing",
+    "owner-history-waves",
+    "multi-repo-product-research",
+    "third-party-stack-research",
+    "abab-meta-research",
+    "tech-stack-intelligence",
+    "grounded-citations"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [
+    "Split independent sources or disjoint implementation work, size by real resources, then reconcile and deduplicate on fan-in.",
+    "Preserve explicit counts and model choices in intent; do not silently reinterpret nouns as topology triggers.",
+    "Search existing owner repos, histories and skills, then upstream code, issues, forks and primary docs. Compare fit, gaps and live evidence before proposing new machinery; reuse existing owner repo if possible."
+   ],
+   "status": "built — 14 stored AODL fan-out contracts, one marked delivered. Sustained large-scale mining is separate and partial.; built — find-existing and research skills and prior reports exist; continuous probe-first research is tracked separately.",
+   "cards": 36
+  },
+  {
+   "id": "craid",
+   "name": "C(RAID) research-to-ship cycle",
+   "plain": "Scouts research, analysis reduces, critic checks, integrate, store the lesson, ship after Kevin approves.",
+   "owner": "tek",
+   "pattern": "craid",
+   "silhouette": "supervisor",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [],
+   "skills": [
+    "abab-meta-research"
+   ],
+   "repos": [
+    "aodl",
+    "hermes-aodl",
+    "blueprint",
+    "solarpunk",
+    "frontier-kb",
+    "evolve"
+   ],
+   "rules": [
+    "Use bounded research scouts, evidence fan-in and critique, integrate into persistent state, then ship only through an explicit human gate. Feed deployment observation back into research, not a circular dependency.",
+    "Use a small bounded probe to identify questions and design the larger graph. Feed findings into a reusable knowledge base and bounded follow-on experiments. Keep private scanning local and authorized development on Boat where specified."
+   ],
+   "status": "partly — formal spec and two contracts (one iterating, one drafted); no delivered full cycle in inspected contract store.; partly — swarm and Boat research pilots exist; full-time adaptive research-to-upstream loop is not demonstrated.; named hybrid; live deployment not verified",
+   "cards": 9
+  },
+  {
+   "id": "sustained-project",
+   "name": "Lead + workers sustained project",
+   "plain": "A lead turns a fuzzy ask into a spec and tickets, hands slices to workers, merges, keeps going overnight.",
+   "owner": "poteto",
+   "pattern": "supervisor",
+   "silhouette": "hierarchy",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "poteto mode",
+    "keep going until",
+    "overnight grind",
+    "do the migration",
+    "grill the design",
+    "make a spec",
+    "split into tickets",
+    "architect this"
+   ],
+   "skills": [
+    "owner-task-routing",
+    "poteto-mode",
+    "to-spec",
+    "to-tickets",
+    "terminal-agent-orchestration",
+    "kanban-park-not-loop",
+    "overnight-independent-verification",
+    "multi-agent-release-readiness"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/content-factory",
+    "kvnloo/oss-factory",
+    "kvnloo/atlas-engine",
+    "kvnloo/hermes-android",
+    "home"
+   ],
+   "rules": [
+    "Lead decomposes ambiguous work and reviews evidence, specialists own separate tasks, and intent management is a distinct role from execution/coordination. Escalate owner choices rather than having one bot act as all roles.",
+    "Recover independent work including dropped asks. Queue with durable checkpoints and receipts; hold real decision gates but continue everything else. Reconcile original asks, results and remaining decisions in the wake report."
+   ],
+   "status": "partly — nine supervisor contracts, six marked dispatched; live intent-manager acceptance not established.; partly — queues and overnight runs exist, but restart survival is not established across routes.; documented practice; scheduled; offline checks passed; no completed trial in inspected receipts",
+   "cards": 90
+  },
+  {
+   "id": "feature-delivery",
+   "name": "Scoped feature / game / app slice",
+   "plain": "One worker builds a scoped slice, checker verifies the real journey; stages chain with parents=.",
+   "owner": "poteto",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "rebuild this room",
+    "put the GLB in the scene",
+    "show it on a real GPU"
+   ],
+   "skills": [
+    "threejs-reference-room-rebuild",
+    "browser-3d-asset-pipelines",
+    "owner-task-routing",
+    "threejs-procedural-asset-builds",
+    "threejs-merged-collision-verification",
+    "local-gltf-review",
+    "threejs-real-gpu-receipts",
+    "web-frame-budget-gating"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/hermes-agent",
+    "kvnloo/z0live",
+    "kvnloo/oasis-avatar",
+    "kvnloo/content-factory",
+    "kvnloo/avatarcastingabilitiesthreejs"
+   ],
+   "rules": [
+    "Order only genuine dependencies; define stage deliverables, tests and handoffs. Accept arbitrary input length rather than hardcoding number of scenes; fan out independent work when possible."
+   ],
+   "status": "built — Tern use documented and AODL lists pipeline support; no standalone pipeline contract in the 57-file sample.; documented practice",
+   "cards": 198
+  },
+  {
+   "id": "debug-fix",
+   "name": "Debug, fix, record the failure class",
+   "plain": "Check the failure ledger first, find root cause, fix, record the class and its playbook.",
+   "owner": "tek",
+   "pattern": "critic_loop",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "it broke again",
+    "find the root cause",
+    "fix it properly",
+    "prove it",
+    "why is CI red",
+    "fix the conflict",
+    "CI did not run",
+    "test the merge"
+   ],
+   "skills": [
+    "failure-playbook",
+    "owner-context-sweep",
+    "systematic-debugging",
+    "diagnosing-bugs",
+    "fail-then-pass",
+    "test-driven-development",
+    "recurring-failure-playbook",
+    "github-actions-troubleshooting"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [
+    "Match known symptoms and count confirmed occurrences in the root-cause repo, with fix class and proof. Compare repeated fixes and replace symptom workarounds with verified root fixes or invariants."
+   ],
+   "status": "built — registry, CLI, generated playbook and matching plugin documented in failure-playbook.",
+   "cards": null
+  },
+  {
+   "id": "review-proof",
+   "name": "Independent review and acceptance proof",
+   "plain": "A separate reviewer replays the exact artifact and evidence; request-changes until it holds.",
+   "owner": "tek",
+   "pattern": "critic_loop",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "review this",
+    "is it actually fixed",
+    "give it a hard review",
+    "check the actual UI",
+    "make it match",
+    "show me screenshots",
+    "does it work on my phone",
+    "prove the delivered file",
+    "is this the same build",
+    "verify the receipt"
+   ],
+   "skills": [
+    "fail-closed-code-review",
+    "code-review",
+    "requesting-code-review",
+    "thermo-nuclear-code-quality-review",
+    "fail-then-pass",
+    "exact-sha-branch-gates",
+    "sdlc-review",
+    "multi-agent-release-readiness"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/avatarcastingabilitiesthreejs",
+    "kvnloo/eeg-tapestry",
+    "kvnloo/flowstate",
+    "kvnloo/local-work-backup",
+    "z0live"
+   ],
+   "rules": [],
+   "status": "documented practice; spec checks passed; governed canary not verified",
+   "cards": 98
+  },
+  {
+   "id": "release",
+   "name": "Merge, deploy and live acceptance",
+   "plain": "Promote an exact candidate through gates, deploy, verify the live surface (not HTTP 200).",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "deploy to vercel",
+    "link me the site",
+    "is the real site updated",
+    "make it live",
+    "promote this",
+    "land it once green",
+    "don’t merge the wrong head"
+   ],
+   "skills": [
+    "vercel-cli-deploy",
+    "vercel-live-app-changes",
+    "rendered-ui-qualification",
+    "owner-turn-closure",
+    "platform-delivery-evidence",
+    "protected-promotion-merge",
+    "linked-promotion-ledger",
+    "exact-sha-branch-gates"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/hermes-android",
+    "kvnloo/hermes-agent",
+    "kvnloo/limitless",
+    "kvnloo/z0live"
+   ],
+   "rules": [
+    "Route host changes to pc, protect in-flight work, verify exact merged/deployed revision and probe the path Kevin actually uses. Keep unrelated read-only repair/review moving."
+   ],
+   "status": "built — deploy procedures and past receipts exist; no blanket health claim for every target.",
+   "cards": 125
+  },
+  {
+   "id": "upstream",
+   "name": "Upstream contribution and salvage",
+   "plain": "Validate the bug, fix on Boat, PR to NousResearch with evidence; salvage landed work.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "contribute upstream",
+    "post our fix",
+    "open the PR",
+    "can they cherry pick this"
+   ],
+   "skills": [
+    "upstream-contribution",
+    "github",
+    "git-isolated-contribution-guards",
+    "test-driven-development",
+    "exact-sha-branch-gates",
+    "requesting-code-review",
+    "unattended-no-approval",
+    "boat-trace-agentsview"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/hermes-agent",
+    "NousResearch/hermes-agent",
+    "ifcopenshell/ifcopenshell",
+    "kvnloo/oss-factory",
+    "bilawalsidhu/gods-eye-view"
+   ],
+   "rules": [
+    "Prefer existing maintainer-owned threads and narrow evidence-backed add-ons over duplicate PRs. Use independent regression checks and exact tested heads. Verify repo policy, authorization and readback; strip private context from public payloads. Track adoption separately from preparation."
+   ],
+   "status": "built — upstream queue, salvage lane and published carriers exist; adaptive full-time mining is partial.; documented practice",
+   "cards": 187
+  },
+  {
+   "id": "runtime-repair",
+   "name": "Hermes worker, gateway and profile repair",
+   "plain": "pc changes or repairs a profile/gateway safely: snapshot, change, verify dependents, undo path.",
+   "owner": "pc",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "fix the gateway",
+    "give that bot the tool",
+    "why did it go offline",
+    "change the config"
+   ],
+   "skills": [
+    "hermes-agent",
+    "hermes-profile-lifecycle",
+    "sysgraph-dependency-map",
+    "profile-sync",
+    "owner-turn-closure",
+    "gateway-scratch-smoke",
+    "hermes-messaging-gateway-routing",
+    "kanban-verification-cards"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/hermes-agent",
+    "kvnloo/z0live",
+    "kvnloo/eeg-tapestry",
+    "kvnloo/flowstate",
+    "home"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": 227
+  },
+  {
+   "id": "quota-routing",
+   "name": "Quota-aware model routing",
+   "plain": "Read live quota; under-burn means Codex gpt-6.2-sol lanes in parallel up to max_workflow_agents.",
+   "owner": "tek",
+   "pattern": "fanout",
+   "silhouette": "cluster",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [],
+   "skills": [],
+   "repos": [],
+   "rules": [
+    "Use gpt-6.2-sol at normal tier for heavy work, heavily in parallel when under-burn and launcher admission, privacy and resources permit. Check actual seat and reset; cheaper qualified lanes for broad work; do not pass caller verbatim to Codex voice lanes."
+   ],
+   "status": "partly — home#136 deployed deadline handling; Studio handoff records Dec 2 Sonnet fallback while Codex was exhausted, with a reset-dependent revert.",
+   "cards": null
+  },
+  {
+   "id": "device-ops",
+   "name": "Device and phone work, focus-safe",
+   "plain": "Recover hosts/phones and exercise Android flows on a virtual display without taking Kevin's screen.",
+   "owner": "pc",
+   "pattern": "solo",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "test this on the phone",
+    "does the app work on the S25",
+    "use the virtual display"
+   ],
+   "skills": [
+    "phone-focus-safe-apps",
+    "android-agent-virtual-display",
+    "phone-adb-tailnet-qualification",
+    "s25-hidden-display-app-proof",
+    "phone-harness-android-fast-tree",
+    "maestro-local-android",
+    "android-ui-replay-qualification",
+    "platform-delivery-evidence"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/oss-factory",
+    "kvnloo/z0live",
+    "kvnloo/hermes-android",
+    "kvnloo/dash"
+   ],
+   "rules": [
+    "Use leased virtual displays and device-specific proof, never Kevin's real focus, keyboard, or active screen. Use existing tools and authorized access."
+   ],
+   "status": "built — phone tooling, lease path and prior tests documented; individual phone builds require proof.",
+   "cards": 217
+  },
+  {
+   "id": "fleet-offload",
+   "name": "Offload a build to the fleet",
+   "plain": "Run a build or agent job on groot/MBP/Boat, fetch and verify the result locally.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "offload it",
+    "run it on boat",
+    "save the traces",
+    "did the remote build work"
+   ],
+   "skills": [
+    "fleet-build-offload",
+    "boat-ci-offload",
+    "ssh-remote-commands",
+    "bounded-cooperative-job-admission",
+    "remote-build-and-rollout",
+    "boat-trace-agentsview",
+    "evidence-bound-artifact-ops",
+    "sysgraph-dependency-map"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "home",
+    "hermes-evd",
+    "hermes-machines",
+    "hermes-lanes",
+    "hermes-agent"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": null
+  },
+  {
+   "id": "storage",
+   "name": "Disk audit, remediation and WIP preservation",
+   "plain": "Audit pressure, preserve exact work first, remediate, then prove the guard holds.",
+   "owner": "pc",
+   "pattern": "fanout",
+   "silhouette": "cluster",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "clean up disk",
+    "why is the disk full",
+    "push WIP then delete",
+    "stop filling it again",
+    "save all the WIP",
+    "is it fully saved",
+    "recover the exact commit",
+    "push it before deleting"
+   ],
+   "skills": [
+    "diagnose-to-remediate",
+    "sysgraph-dependency-map",
+    "readonly-checkout-census",
+    "git-evidence-preservation",
+    "owner-turn-closure",
+    "recurring-failure-playbook",
+    "exact-commit-reconstruction",
+    "offsite-copies"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/fix-storage",
+    "kvnloo/ephemeral-wip",
+    "leostera/git-twig",
+    "nousresearch/hermes-agent.git"
+   ],
+   "rules": [
+    "Inventory actual byte owners and growth; verify durable WIP before eligible cleanup. Separate the 75% goal from admission floors and explicit deletion authorization. Honor the scoped no-delete instruction."
+   ],
+   "status": "partly — home disk tooling and WIP backup are present; 75% and live auto-wipe were not verified.",
+   "cards": 107
+  },
+  {
+   "id": "monitor-ticks",
+   "name": "Recurring monitors and cron failure closure",
+   "plain": "Deterministic monitors; a card only on a qualifying change; repeat failures reported once.",
+   "owner": "pc",
+   "pattern": "solo",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "why did cron fail",
+    "stop spamming failures",
+    "is that timer still running"
+   ],
+   "skills": [
+    "cron-failure-surface",
+    "recurring-failure-playbook",
+    "sysgraph-dependency-map",
+    "diagnose-to-remediate",
+    "unattended-no-approval",
+    "owner-turn-closure",
+    "upstream-contribution",
+    "kanban-park-not-loop"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "kvnloo/omarchy"
+   ],
+   "rules": [],
+   "status": null,
+   "cards": 137
+  },
+  {
+   "id": "voice-tv",
+   "name": "Live voice and TV surface",
+   "plain": "Qualify or repair the voice path and TV conductor lanes; prove on the physical TV.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "fix voice",
+    "why is there lag",
+    "which model lane is live",
+    "test a call"
+   ],
+   "skills": [
+    "voice-stack-operations",
+    "realtime-voice-lanes",
+    "local-voice-runtime-integration",
+    "realtime-voice-assistant-ux",
+    "archived-latency-tail-attribution",
+    "hermes-local-relay-latency-proof",
+    "z0live-review-gate",
+    "platform-delivery-evidence"
+   ],
+   "repos": [
+    "kvnloo/z0live",
+    "kvnloo/z0live-tv",
+    "kvnloo/home",
+    "kvnloo/atlas-engine",
+    "kvnloo/dash"
+   ],
+   "rules": [
+    "At least five lanes for this feature: fast candidate references, slow deep retrieval and verification, prefetch, and shared canvas state with owner feedback. Display multiple items when useful; update when stronger evidence arrives. Verify on a live call and TV."
+   ],
+   "status": "partly — TV and voice lanes exist; full continuous prediction flow and owner acceptance not established here.",
+   "cards": 294
+  },
+  {
+   "id": "recover-work",
+   "name": "Recover work and hand off",
+   "plain": "Find surviving sessions, cards and branches before rebuilding; write a handoff doc.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "where did we leave it",
+    "look thru past work",
+    "find the old prompt",
+    "recover that file"
+   ],
+   "skills": [
+    "owner-context-sweep",
+    "cross-profile-peek",
+    "owner-history-waves",
+    "session-recovery",
+    "coding-session-continuity",
+    "git-evidence-preservation",
+    "handoff",
+    "owner-task-routing"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [
+    "Trace original owner ask and later decisions; locate live owners, branches, receipts, bundles and surviving artifacts. Recover byte-identical files if possible; label derived rebuilds and unknowns. Resume the earliest authorized missing gate.",
+    "Carry latest intent, exact remaining asks, approvals, active owner, stable artifact paths and verification to the destination session. Provide a copyable handoff when asked. Verify at the receiving surface."
+   ],
+   "status": "built — cross-profile recovery and trace tooling exists; results depend on surviving primary records.; partly — Studio handoff and session/call handoff implementations exist; not all destination surfaces proven.",
+   "cards": null
+  },
+  {
+   "id": "repo-intent-ledger",
+   "name": "Repo intent ledger",
+   "plain": "Before touching a repo, fan out over its history and ledger every prior idea.",
+   "owner": "tek",
+   "pattern": "fanout",
+   "silhouette": "cluster",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "what did I want from this repo",
+    "all our attempts",
+    "look at the commit and event history"
+   ],
+   "skills": [
+    "repo-intent-ledger",
+    "owner-context-sweep",
+    "owner-history-waves",
+    "owner-ask-ledger"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [
+    "Read the canonical repo ledger before changing scope/design or reporting status. Reconcile commit, issue, experiment and owner-turn evidence; distinguish shipped ideas, later decisions and potential dropped work. Use the assigned Studio owner for exhaustive context handoff."
+   ],
+   "status": "partly — ledger files and context engine exist; full repo coverage and live event-driven refresh are not established here.",
+   "cards": null
+  },
+  {
+   "id": "knowledge",
+   "name": "Knowledge, memory and corpus",
+   "plain": "Distill corpora into linked levels and prove live recall.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "why didn’t it remember",
+    "is recall actually working",
+    "find that decision again",
+    "compress my old chats",
+    "distill my history",
+    "build the theme levels"
+   ],
+   "skills": [
+    "unified-memory-operations",
+    "owner-history-waves",
+    "recall",
+    "cross-profile-peek",
+    "evidence-backed-harness-evaluation",
+    "grounded-chat-answer-eval",
+    "private-retrieval-replay",
+    "personal-corpus-distillation"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "microsoft/graphrag",
+    "kvnloo/agentsview",
+    "kvnloo/kb-template",
+    "kvnloo/aodl-views",
+    "kvnloo/ripple"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": 63
+  },
+  {
+   "id": "skill-library",
+   "name": "Skill library maintenance",
+   "plain": "Audit use and provenance, consolidate duplicates, sync shared skills to owner bots.",
+   "owner": "matt",
+   "pattern": "fanout",
+   "silhouette": "cluster",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "audit all skills",
+    "which skills do we use",
+    "skill sync",
+    "prompt budget"
+   ],
+   "skills": [
+    "skill-library-maintenance",
+    "skill-library-distillation",
+    "profile-sync",
+    "public-repo-snapshot-publishing",
+    "hermes-profile-lifecycle"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [],
+   "status": null,
+   "cards": null
+  },
+  {
+   "id": "plugin-release",
+   "name": "Plugin develop, qualify, roll out",
+   "plain": "Build a Hermes plugin, test, validate, roll out per profile via pc.",
+   "owner": "matt",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "build a plugin",
+    "does the hook actually fire",
+    "validate the plugin",
+    "roll it out"
+   ],
+   "skills": [
+    "find-existing",
+    "hermes-agent",
+    "hermes-seam-request-drafting",
+    "hermes-offline-plugin-smoke",
+    "hermes-real-agent-fixtures",
+    "hermes-plugin-ab-eval",
+    "hermes-plugin-dispatch-controls",
+    "plugin-live-rollout"
+   ],
+   "repos": [
+    "NousResearch/hermes-agent",
+    "kvnloo/home"
+   ],
+   "rules": [],
+   "status": null,
+   "cards": null
+  },
+  {
+   "id": "experiments",
+   "name": "Preregistered experiment",
+   "plain": "Preregister, run lanes, have an independent judge give the verdict.",
+   "owner": "evolve",
+   "pattern": "best_of_n",
+   "silhouette": "parallel",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "run an experiment",
+    "prereg this",
+    "compare the levers",
+    "pass fail or inconclusive"
+   ],
+   "skills": [
+    "experiment-ledgers",
+    "prereg-offline-experiments",
+    "frozen-source-cohort",
+    "differential-transition-harness",
+    "blind-semantic-seed-validation",
+    "owner-task-routing",
+    "abab-meta-research",
+    "token-thrifty-agent-routing"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "evolution-lab",
+    "z0evals",
+    "z0intelligence",
+    "tokenomics",
+    "z0-hillclimb"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": null
+  },
+  {
+   "id": "secret-intake",
+   "name": "Secret intake",
+   "plain": "Collect a secret through masked intake, verify, never in chat.",
+   "owner": "tek",
+   "pattern": "solo",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "prompt me",
+    "need a key",
+    "give me the login link",
+    "did the token work"
+   ],
+   "skills": [
+    "secret-intake",
+    "secrets-manager-bws",
+    "secret-intake-inbox"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [],
+   "status": null,
+   "cards": null
+  },
+  {
+   "id": "signup",
+   "name": "Service sign-up",
+   "plain": "Sign up for a free service in a cua space, vault the credentials, qualify the provider.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "sign us up",
+    "use a cua space",
+    "free tier",
+    "wire the provider"
+   ],
+   "skills": [
+    "cua-space-signups",
+    "secure-provider-onboarding",
+    "owner-turn-closure",
+    "secret-intake",
+    "secrets-manager-bws"
+   ],
+   "repos": [
+    "kvnloo/home"
+   ],
+   "rules": [
+    "Inventory existing accounts first. Use an isolated agent-owned browser and the appropriate identity; store credentials in the approved vault and verify access without printing credentials. Ask only for genuinely human or paid gates."
+   ],
+   "status": "built — cua-space-signups documents prior successful signup paths and remaining vendor-specific gates.",
+   "cards": null
+  },
+  {
+   "id": "flow-week",
+   "name": "Focus, health and week review",
+   "plain": "Plan focus and review the week; Kevin's yes gates any commitment.",
+   "owner": "flow",
+   "pattern": "solo",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "plan my day",
+    "I’m overwhelmed",
+    "review my week",
+    "one habit"
+   ],
+   "skills": [
+    "weekly-review-planning",
+    "coach",
+    "chief",
+    "unattended-no-approval",
+    "vercel-live-app-changes",
+    "github-pages",
+    "vercel-cli-deploy",
+    "github"
+   ],
+   "repos": [
+    "kvnloo/limitless",
+    "kvnloo/oss-factory",
+    "kvnloo/carol-rehit",
+    "kvnloo/noop",
+    "kvnloo/open-healthspan",
+    "limitless"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": 15
+  },
+  {
+   "id": "north-star",
+   "name": "North-star check",
+   "plain": "Check a decision against standing goals before committing.",
+   "owner": "z0",
+   "pattern": "solo",
+   "silhouette": "paired",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "is this aligned",
+    "what matters",
+    "update my priorities",
+    "north star"
+   ],
+   "skills": [
+    "owner-standing-rules",
+    "owner-history-waves",
+    "owner-decision-board",
+    "experiment-ledgers",
+    "owner-task-routing",
+    "owner-ask-ledger",
+    "owner-context-sweep"
+   ],
+   "repos": [
+    "kvnloo/home",
+    "home",
+    "z0",
+    "z0intelligence"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": null
+  },
+  {
+   "id": "meetings",
+   "name": "Meeting capture and summary",
+   "plain": "Capture, summarise, play back meetings.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [],
+   "skills": [
+    "agent-reach",
+    "bookmark-sync-taste-evidence",
+    "third-party-stack-research",
+    "find-existing"
+   ],
+   "repos": [
+    "kvnloo/hermes-meetings",
+    "kvnloo/craft-anything",
+    "nousresearch/hermes-agent",
+    "kvnloo/avatarcastingabilitiesthreejs",
+    "aigc3d/lam"
+   ],
+   "rules": [],
+   "status": null,
+   "cards": 24
+  },
+  {
+   "id": "public-snapshot",
+   "name": "Public snapshot of a private project",
+   "plain": "Publish a reviewed public subset.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "make a public repo",
+    "publish a clean snapshot",
+    "can this go public"
+   ],
+   "skills": [
+    "public-repo-snapshot-publishing",
+    "public-safe-snapshot-sync",
+    "clean-publication-adapter-gate",
+    "agent-ready-public-repo",
+    "github-readme-publishing",
+    "owner-turn-closure",
+    "source-faithful-publication"
+   ],
+   "repos": [],
+   "rules": [],
+   "status": null,
+   "cards": null
+  },
+  {
+   "id": "demand-test",
+   "name": "Product demand test",
+   "plain": "Define a buyer, build a pretotype, measure demand.",
+   "owner": "tek",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "will anyone actually use this",
+    "test demand",
+    "who’s the buyer"
+   ],
+   "skills": [
+    "idea-intake-triage",
+    "pretotype-gtm-validation",
+    "multi-repo-product-research",
+    "prototype",
+    "owner-turn-closure",
+    "experiment-ledgers"
+   ],
+   "repos": [],
+   "rules": [],
+   "status": null,
+   "cards": null
+  },
+  {
+   "id": "aodl-dispatch",
+   "name": "AODL contract dispatch (meta)",
+   "plain": "Kevin names N agents or a pattern; aodl_run builds, validates and dispatches the contract.",
+   "owner": "tek",
+   "pattern": "supervisor",
+   "silhouette": "hierarchy",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [
+    "swarm of 5",
+    "pipeline",
+    "best of 3",
+    "who does what",
+    "show me the plan"
+   ],
+   "skills": [
+    "aodl-flow-orchestration",
+    "terminal-agent-orchestration"
+   ],
+   "repos": [
+    "kvnloo/aodl",
+    "kvnloo/hermes-aodl",
+    "kvnloo/z0live",
+    "aodl",
+    "hermes-aodl",
+    "hermes-agent"
+   ],
+   "rules": [
+    "Separate owner usage from parser keywords and catalog support. Relate patterns to operating routines and skills/repos. Record exact excerpts, source IDs, corrections and the strongest supported implementation state."
+   ],
+   "status": "built — this first dictionary is a bounded evidence map, not an all-time census. Used 26 recall queries, session_search, selected indexed Hermes profiles, older owner-corpus searches, the 564-file AODL verbatim store and 57 contracts, failure-playbook and Studio handoff. The named z0int FACTS.jsonl was absent; recall/facts.jsonl was used. Remote or unindexed history and uncertain authorship remain coverage gaps.; implemented; topology extension open PR",
+   "cards": 10
+  },
+  {
+   "id": "systems-architecture",
+   "name": "Systems architecture",
+   "plain": "Design across systems; spec before build.",
+   "owner": "matt",
+   "pattern": "pipeline",
+   "silhouette": "pipeline",
+   "runs_in_hermes": true,
+   "fallback": null,
+   "triggers": [],
+   "skills": [
+    "find-existing",
+    "multi-repo-product-research",
+    "sysgraph-dependency-map"
+   ],
+   "repos": [
+    "home",
+    "hermes-agent",
+    "hermes-uiux",
+    "hermes-evd",
+    "hermes-machines",
+    "hermes-lanes"
+   ],
+   "rules": [],
+   "status": "documented practice",
+   "cards": null
+  }
+ ]
+}

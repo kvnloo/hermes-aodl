@@ -49,6 +49,11 @@ RX_SET = re.compile(r"(?:\bstop(?:s|ping)?\b|\bcap(?:ped|s)?\b|\blimit\b|\buntil
                     r"\breach(?:es)?\b|\bhit(?:s)?\b|\bburn to\b|\bfill to\b|\bdrive\b.{0,40}\bto\b|\breads?\b|"
                     r"\bspawn(?:ing)?\b|\blaunch(?:ing)?\b|\bstart(?:ing)?\b|\bfan out\b|\bonly\b|\buse\b|"
                     r"≥|≤|>=|<=|(?<![-=])>|<(?![-=]))[^.\n]{0,24}$", re.I)
+# An estimate, not a setting: a percent that is the share of a dollar figure ("$410-690 (26-43%)", "saves $150 = 9%"),
+# "Target cut: $410-690 (26-43%)" in a plan file hit the number lock on 12-02 (Kevin's 99% was a usage level; the
+# plan's 43% is a saving estimate). Only the dollar-figure shape: "~", "about" or a bare range can still be a limit.
+RX_ESTIMATE = re.compile(r"\$\s?[\d,.]+[kKmM]?(?:\s*[-–]\s*\$?[\d,.]+[kKmM]?)?\s*[(=,:]?\s*(?:~\s*)?"
+                         r"(?:\d+(?:\.\d+)?\s*[-–]\s*)?$", re.I)
 # "replace every 99% with 100%", "not 99%", "instead of 99%": naming the wrong number to undo it is fine
 RX_UNDO = re.compile(r"(?:\breplac(?:e|es|ed|ing)\b|\binstead of\b|\bnot\b|\bnever\b|\bno longer\b|\bwas\b|\bwrong\b|"
                      r"\bfrom\b|\bremove\b|\bdrop(?:s|ped)?\b|\bignor(?:e|es|ed|ing)\b)[^.\n]{0,24}$", re.I)
@@ -170,6 +175,8 @@ def quantities(text: str, settings_only: bool, owner: bool = False) -> list[Q]:
         if owner and RX_OWNER_UNDO.search(before):
             return  # he voided this number himself ("ignore 15%"): it is not his number any more
         setting = key or bool(RX_SET.search(before))
+        if not key and unit == "%" and RX_ESTIMATE.search(before):
+            setting = False
         if RX_UNDO.search(before) or (not key and _quoted(text, start)):
             setting = False
         if settings_only and not setting:

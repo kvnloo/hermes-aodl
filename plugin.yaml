@@ -14,6 +14,7 @@ config_schema:
   assignee: {type: str, default: "", label: "Kanban assignee", description: "Profile that works kanban cards from durable contracts; empty = the profile running this plugin"}
   tv_base: {type: str, default: "http://127.0.0.1:8793", label: "TV server", description: "Optional z0live-tv server; contracts are pushed to its live-call view when it answers"}
   auto_show: {type: bool, default: true, label: "Show on TV", description: "Push each new/updated contract to the TV when a z0live-tv server answers"}
+  workflows_path: {type: str, default: "", label: "Workflow dictionary", description: "workflows.json to match requests against; empty = $AODL_WORKFLOWS, then ~/workspace/repos/home/map/workflows.json, then the copy bundled in data/"}
   numlock_mode: {type: str, default: "block", label: "Number lock mode", description: "block = refuse a write that changes a number the owner gave; warn = let it run and append 'Kevin said X; this writes Y' to the tool result"}
-provides_tools: ["aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates", "aodl_patterns"]
+provides_tools: ["aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates", "aodl_patterns", "aodl_workflows"]
 provides_hooks: ["pre_llm_call", "pre_tool_call", "transform_tool_result"]
