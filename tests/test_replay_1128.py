@@ -262,7 +262,7 @@ class HintTrigger(unittest.TestCase):
                   "dream loop the TV view", "fan out on the backlog"):
             self.assertTrue(has_orchestration_signal(t), t)
 
-    def test_plugin_hint_skips_machine_turns(self):
+    def test_plugin_hook_injects_zero_bytes_on_every_turn(self):
         spec = importlib.util.spec_from_file_location("hermes_aodl_plugin_r", ROOT / "__init__.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -287,7 +287,7 @@ class HintTrigger(unittest.TestCase):
         self.assertIsNone(hint(session_id="h1", user_message=KEVIN_AODL))
         card = "# Kanban task t_fdd75d46: hermes-aodl\n\nBody: pull \"3 agents\" from the owner's words"
         self.assertIsNone(hint(session_id="h2", user_message=card))
-        self.assertIn("[aodl]", (hint(session_id="h3", user_message=KEVIN_VEEMAN) or {}).get("context", ""))
+        self.assertIsNone(hint(session_id="h3", user_message=KEVIN_VEEMAN))  # no per-turn [aodl] block, even on a real ask
 
     @staticmethod
     def _plugin(mode=None):

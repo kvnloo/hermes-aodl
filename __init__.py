@@ -13,9 +13,8 @@ Hooks
   pre_tool_call  number lock: a patch/write_file/terminal/kanban_create/kanban_comment/delegate_task that sets a
                  different number than the owner said for the same thing is blocked ("Kevin said 100%; this writes
                  99%"); hand-offs carry his exact words
-  pre_llm_call   when the user's message talks about agents/patterns, or answers an open pick, add a 3-line hint so
-                 the agent reaches for aodl_run / aodl_feedback instead of improvising (user-message context only;
-                 never the system prompt, so prompt caching holds)
+  pre_llm_call   remembers the owner's exact words for the number lock; injects nothing (0 bytes on every turn, no
+                 [aodl] block). Pull-based: the tools' own descriptions are how the agent finds aodl_run / aodl_feedback
 Command
   /aodl <phrase>   run it;  /aodl  (bare) = status
 """
@@ -36,7 +35,6 @@ if str(HERE) not in sys.path:
 
 from aodl_flow import contract as K  # noqa: E402
 from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim, workflows  # noqa: E402
-from aodl_flow.parse import has_orchestration_signal  # noqa: E402
 
 log = logging.getLogger(__name__)
 TOOLSET = "aodl"
@@ -221,32 +219,13 @@ def register(ctx) -> None:
         except Exception as e:  # noqa: BLE001
             return _j({"error": f"{type(e).__name__}: {e}"})
 
-    def hint(session_id: str = "", user_message: Any = None, **_kw):
-        """3 lines of user-message context, only when relevant."""
+    def remember(session_id: str = "", user_message: Any = None, **_kw):
+        """Record the owner's exact words for the number lock. Returns None on every turn: 0 bytes injected.
+        Pull-based: the agent finds aodl_run / aodl_feedback / aodl_patterns through their tool descriptions."""
         try:
             verbatim.remember(session_id, user_message)
         except Exception:  # noqa: BLE001 - remembering must never break a turn
             log.debug("aodl verbatim remember failed", exc_info=True)
-        try:
-            # Kevin's own words only: kanban task prompts, machine notices and other hooks' injected cards quote
-            # "3 agents" / "aodl" without asking for agents (11-28: fired on a card body and on "even with aodl").
-            text = verbatim.owner_text(user_message) if isinstance(user_message, str) else None
-            if not text or not _not_worker():
-                return None
-            if has_orchestration_signal(text):
-                return {"context": "[aodl] the user named agents/a pattern. Call aodl_run with their exact words "
-                                   "(add agents/pattern/outcome only if they said them); read back its 'say' text. "
-                                   "aodl_patterns lists shapes; aodl_plan previews without starting."}
-            short = len(text) < 120
-            if short and re.search(r"^\W*(?:[A-Ha-h]\b|(?:the )?(?:first|second|third|last)\b|ship it|none of|"
-                                   r"combine|option)", text.strip(), re.I):
-                w = _waiting()
-                if w:
-                    return {"context": f"[aodl] contract {w['id']} rev {w.get('revision', 0)} is waiting on the user's "
-                                       f"pick ({w['pattern_name']}). If this message is that pick, call aodl_feedback "
-                                       f"with their exact words and id={w['id']}."}
-        except Exception:  # noqa: BLE001 - a hint must never break a turn
-            log.debug("aodl hint failed", exc_info=True)
         return None
 
     def command(raw_args: str = "", invocation: Any = None) -> str:
@@ -313,7 +292,7 @@ def register(ctx) -> None:
         log.info("aodl number lock warned %s: %s", tool_name, w[:160])
         return result + "\n\n" + w
 
-    ctx.register_hook("pre_llm_call", hint)
+    ctx.register_hook("pre_llm_call", remember)
     ctx.register_hook("pre_tool_call", carry)
     ctx.register_hook("transform_tool_result", numlock_warn)
     ctx.register_command("aodl", handler=command,
