@@ -50,7 +50,7 @@ The AODL checkout is found via `plugins.entries.aodl.aodl_root`, `$AODL_ROOT`, o
 - `/aodl best of 3 on the readme intro`: run it; `/aodl plan ...`: preview only; `/aodl`: status.
 - Tools for the agent: `aodl_run`, `aodl_plan`, `aodl_status`, `aodl_feedback`, `aodl_candidates`,
   `aodl_patterns`.
-- A `pre_llm_call` hook adds a short hint when a message names agents or a pattern, or answers an open pick.
+- The `pre_llm_call` hook only remembers the owner's exact words for the number lock; it injects 0 bytes on every turn (no `[aodl]` hint). The agent reaches aodl through the tool descriptions.
   It only adds context to the user message, never the system prompt.
 
 ## Optional: z0live and a TV

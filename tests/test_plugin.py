@@ -106,12 +106,9 @@ def smoke(TMP: Path):
     man = json.loads(Path(cd["phone"]["manifest"]).read_text())
     assert man["cards"][0]["candidates"][1]["key"] == "B"
 
-    # hook: pick-like message while a contract waits -> points at aodl_feedback
-    h = ctx.hooks["pre_llm_call"](session_id="s", user_message="B but warmer")
-    assert h and "aodl_feedback" in h["context"] and r["id"] in h["context"], h
-    h2 = ctx.hooks["pre_llm_call"](session_id="s", user_message="spin up 6 agents on the flaky tests")
-    assert h2 and "aodl_run" in h2["context"]
-    assert ctx.hooks["pre_llm_call"](session_id="s", user_message="what's the weather") is None
+    # hook injects nothing, even for pick-like / agent-naming messages while a contract waits (pull-based)
+    for msg in ("B but warmer", "spin up 6 agents on the flaky tests", "what's the weather", ""):
+        assert ctx.hooks["pre_llm_call"](session_id="s", user_message=msg) is None, msg
 
     # stale pick refused; current pick -> rev 1, next round dispatched, taste memory written
     stale = call(ctx, "aodl_feedback", text="A", rev=5)
