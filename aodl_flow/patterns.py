@@ -212,6 +212,37 @@ def b_dream_loop(g: Graph, n: int, harness: str | None, taste: bool) -> Built:
                  lanes, ["The user sees at most 3 variants per round, rendered, on TV + phone"])
 
 
+SEMINAR_ROUNDS = 2
+
+
+def b_seminar(g: Graph, n: int, harness: str | None, taste: bool, rounds: int = SEMINAR_ROUNDS) -> Built:
+    """Socratic seminar: N seats, each with its own lens, argue over R rounds. Round 1: every seat writes a paper.
+    Round r>1: every seat reads ALL papers of round r-1 (through a shared board, a memory node, never peer edges:
+    mesh is a compile-stop), answers the questions put to it, challenges one claim, votes on every criterion and
+    revises. A moderator reduces the last round into one result; a verifier checks it against the evidence."""
+    n = max(2, n)
+    rounds = max(2, min(rounds, 4))
+    g.node("intent", "task", "the question and the shared evidence")
+    lanes = []
+    prev_board = ""
+    for r in range(1, rounds + 1):
+        board = g.node(f"board{r}", "memory", f"round {r} papers", caps=("store", "execute"))
+        for i in range(1, n + 1):
+            s = g.node(f"r{r}s{i}", "executor", f"seat {i}, round {r}", harness)
+            g.edge("dependency", prev_board or "intent", s)
+            g.edge("data", s, board)
+            lanes.append({"node": s, "role": "work", "title": f"seat {i} of {n}, round {r} of {rounds}"})
+        prev_board = board
+    g.node("synth", "task", "moderator: merge the last round into one result")
+    g.edge("dependency", prev_board, "synth")
+    g.node("check", "verifier", "check the result against the evidence")
+    g.edge("verification", "synth", "check", retries=1)
+    lanes.append({"node": "synth", "role": "synth", "title": "moderator merges the seminar"})
+    return Built(static(["sequence", "fanout", "reducer"], "reducer", reducer="synth", protocol="socratic-seminar"),
+                 {"budgets": _budget(n + 1, rounds=rounds), "termination": {"on": "verifier.succeeded"}}, lanes,
+                 [f"{n} seats x {rounds} rounds; seats read each other only through the round board (no peer edges)"])
+
+
 PATTERNS: dict[str, Pattern] = {p.id: p for p in [
     Pattern("solo", "Solo + check", ("solo", "one agent", "single agent", "just do it", "1 agent", "paired",
                                      "pair programming", "maker checker"),
@@ -261,6 +292,12 @@ PATTERNS: dict[str, Pattern] = {p.id: p for p in [
             "Anything that is a matter of taste: UI, UX, visuals, video, music, naming, voice.",
             "Correctness-only work (the user's attention is wasted on it).",
             3, b_dream_loop, "profiles/intent-contract.md; examples/valid/intent-loop.json"),
+    Pattern("seminar", "Socratic seminar", ("socratic", "seminar", "debate", "argue", "rounds of"),
+            "Several agents, each with its own point of view, argue over a few rounds; each round they read every "
+            "paper, question each other and vote; a moderator merges the result.",
+            "Writing standards, rubrics or decisions where the points of view truly differ and must be reconciled.",
+            "Tasks with one checkable answer (best of N is cheaper) or pure taste picks (the user should pick).",
+            12, b_seminar, "fanout + reducer per round through a memory board; examples/valid/fanout-fanin.json"),
     Pattern("mesh", "Mesh (peers)", ("mesh", "peer to peer", "peers", "talk to each other"),
             "Agents talk to each other directly with no lead.",
             "Rarely: open-ended exploration between peers.",
