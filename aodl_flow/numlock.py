@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from . import verbatim
+from . import envlocal, verbatim
 
 TOOLS = ("patch", "write_file", "terminal", "kanban_create", "kanban_comment", "delegate_task")
 
@@ -85,7 +85,8 @@ _STOP = {"the", "a", "an", "and", "or", "to", "of", "on", "in", "at", "for", "wi
 # names that make two mentions the same subject on their own: models, seats/accounts, hosts. Plus any token with a
 # digit (veeman961, t_253da1d1). Ordinary words need two in common.
 ENTITIES = {"fable", "opus", "sonnet", "haiku", "codex", "claude", "sol", "grok", "gemini", "kimi", "veeman961",
-            "proton", "kvnloo", "rajan", "groot", "studio", "mbp", "disk", "storage", "advisor"}
+            "proton", "kvnloo", "rajan", "disk", "storage", "advisor"}
+ENTITIES |= envlocal.get_list("AODL_HOST_NAMES")  # machine names, kept in .env.local
 WINDOW = 140
 OWNER_WINDOW = 80
 
