@@ -85,10 +85,10 @@
   },
 
   "sources": [
-    "08-01 groot#14190: dynamic system that re-configures on usage availability; max concurrency when quota resets tomorrow",
-    "08-03 groot#46266: are we using sol-advisor globally? running outta tokens",
-    "08-13 groot#80836: cheap workers for the easiest parts (docs, review, commits)",
-    "08-14 groot#91632: luna/terra not sol for batch; store it so any agent can read it",
+    "08-01 host-a#14190: dynamic system that re-configures on usage availability; max concurrency when quota resets tomorrow",
+    "08-03 host-a#46266: are we using sol-advisor globally? running outta tokens",
+    "08-13 host-a#80836: cheap workers for the easiest parts (docs, review, commits)",
+    "08-14 host-a#91632: luna/terra not sol for batch; store it so any agent can read it",
     "11-09 fable-resets.json: Fable first each week to ~47-50%, press reset, then Opus",
     "11-26 tek#250994: Claude resets refund Fable only, not Opus 5.5; Fable advisor with Sonnet main; 4 codex resets, use codex more",
     "11-27 tek#264541: subagents step down dynamically; one global ledger, no hardcoding"
