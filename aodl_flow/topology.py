@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 SILHOUETTE = {"solo": "paired", "critic_loop": "paired", "pipeline": "pipeline", "fanout": "cluster",
-              "best_of_n": "parallel", "supervisor": "hierarchy", "dream_loop": "supervisor", "craid": "supervisor",
+              "best_of_n": "parallel", "supervisor": "hierarchy", "dream_loop": "supervisor", "craid": "supervisor", "seminar": "cluster",
               "mesh": "cluster", "auction": "parallel"}
 # silhouette node 0 = the hub: which lane role sits there (None = the first lane)
 HUB_ROLE = {"supervisor": "gate", "hierarchy": "synth", "cluster": "synth"}

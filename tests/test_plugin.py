@@ -69,7 +69,7 @@ def smoke(TMP: Path):
     assert "pre_llm_call" in ctx.hooks and "aodl" in ctx.commands
 
     pats = call(ctx, "aodl_patterns")["patterns"]
-    assert len(pats) == 10 and any(p["id"] == "mesh" and not p["runs_in_hermes"] for p in pats)
+    assert len(pats) == 11 and any(p["id"] == "mesh" and not p["runs_in_hermes"] for p in pats)
 
     p = call(ctx, "aodl_plan", text="swarm of 4 on auditing dead code across the repos")
     assert p["pattern"] == "fanout" and p["agents"] == 4 and p["valid"] and p["target_if_run"] == "conductor"

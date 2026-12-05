@@ -46,6 +46,9 @@ PHRASES = [
     ("team of five on the migration", "fanout", 5, False),
     ("council of 3 on the API error codes", "best_of_n", 3, False),
     ("star of 4 on the migration", "supervisor", 4, False),
+    # Kevin 2026-12-04 (t_6454ee47): a council that argues over rounds is a seminar, not a best-of-N vote
+    ("use a council of 12 agents running fable advisor over 2 rounds arguing in a socratic seminar",
+     "seminar", 12, False),
     ("deploy the tv app with 2 agents", "fanout", 2, False),
 ]
 
