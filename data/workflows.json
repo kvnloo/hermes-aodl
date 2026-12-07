@@ -229,7 +229,7 @@
    "rules": [
     "Reuse Tern and FFRames when appropriate; use actual footage, keep themes coordinated, review the cut, verify playback and distinguish approval to publish from approval to render."
    ],
-   "status": "built — director profile, production tools and video iteration records exist; particular cuts still need acceptance.; documented practice",
+   "status": "built — worker-b profile, production tools and video iteration records exist; particular cuts still need acceptance.; documented practice",
    "cards": 101
   },
   {
@@ -732,7 +732,7 @@
   {
    "id": "fleet-offload",
    "name": "Offload a build to the fleet",
-   "plain": "Run a build or agent job on groot/MBP/Boat, fetch and verify the result locally.",
+   "plain": "Run a build or agent job on host-a/host-b/Boat, fetch and verify the result locally.",
    "owner": "tek",
    "pattern": "pipeline",
    "silhouette": "pipeline",
