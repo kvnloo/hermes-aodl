@@ -128,8 +128,9 @@ def _gate_tail(g: Graph, decision: dict) -> None:
 
 def build(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None,
           harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat",
-          workflows_path: str = "") -> dict:
-    req = parse(text, agents=agents, pattern=pattern, outcome=outcome)
+          workflows_path: str = "", tiers: list[dict] | None = None,
+          max_agents: int = patterns.MAX_AGENTS, max_depth: int = patterns.MAX_TREE_DEPTH) -> dict:
+    req = parse(text, agents=agents, pattern=pattern, outcome=outcome, tiers=tiers)
     if harness:
         req.harness = harness
     decision = say.decide(text, req.taste, req.wants_pick, req.hands_off)
@@ -146,14 +147,25 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
             f"dream loop -> you pick among <= {decision['max_variants']} rendered variants on TV/phone, "
             "or annotate by voice"]
     pat = patterns.get(pid)
-    n = default_agents(req, pid)
-    if pid == "dream_loop":
-        n = min(req.agents or decision["default_variants"], decision["max_variants"])
+    if req.tiers:
+        tree_info = patterns.normalize_tiers(req.tiers, max_leaves=max_agents, max_depth=max_depth)
+        n = tree_info["total_leaves"]
+    else:
+        if req.agents is not None:
+            patterns.check_agent_bounds(req.agents, max_agents=max_agents)
+        n = default_agents(req, pid)
+        if pid == "dream_loop":
+            n = min(req.agents or decision["default_variants"], decision["max_variants"])
+        patterns.check_agent_bounds(n, max_agents=max_agents)
     created = time.time()
     cid = safe_id(time.strftime("c%m%d-%H%M%S", time.localtime(created)) + "-" + pid, "c")
-    src_hash = sha256({"text": text, "pattern": pid, "n": n, "t": int(created)})
+    src_hash = sha256({"text": text, "pattern": pid, "n": n, "tiers": req.tiers, "t": int(created)})
     g = Graph(cid, f"aodl-flow:{source}", src_hash)
-    built = pat.build(g, n, req.harness, decision["taste"])
+    built = pat.build(
+        g, n, req.harness, decision["taste"],
+        tiers=req.tiers or None, model=req.model,
+        max_agents=max_agents, max_leaves=max_agents, max_depth=max_depth,
+    )
     _gate_tail(g, decision)
     if decision["attention"]:
         built.constraints["budgets"]["attention"] = max(built.constraints["budgets"].get("attention", 0),
@@ -187,7 +199,8 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
     contract = {
         "id": cid, "created": created, "source": source, "utterance": text, "goal": text, "request": req.as_dict(),
         "pattern": pid, "pattern_name": pat.name, "pattern_plain": pat.plain, "why": why, "agents": n,
-        "harness": req.harness, "outcome": req.outcome,
+        "model": req.model, "harness": req.harness, "placement": built.placement, "tree": built.tree,
+        "outcome": req.outcome,
         "acceptance": _acceptance(req, decision),
         "say": decision, "notes": built.notes,
         "valid": not issues and not compile_issues, "issues": issues + compile_issues,
@@ -272,11 +285,25 @@ def latest(n: int = 10) -> list[dict]:
 def summary(c: dict) -> str:
     """Plain-language, phone-sized."""
     gates = c["say"]["gates"]
-    lines = [f"{c['pattern_name']} x{c['agents']} — {c['why']}",
+    model_tag = f" ({c['model']})" if c.get("model") else ""
+    lines = [f"{c['pattern_name']} x{c['agents']}{model_tag} — {c['why']}",
              f"  what it means: {c['pattern_plain']}",
              f"  your say: " + "; ".join(c["say"]["why"])]
     work = [l for l in c["lanes"] if l["role"] != "gate"]
-    lines.append("  lanes: " + ", ".join(l["title"] for l in work))
+    if len(work) > 12:
+        shown = [l["title"] for l in work[:5]] + [f"... (+{len(work) - 6} more)"] + [work[-1]["title"]]
+        lines.append("  lanes: " + ", ".join(shown))
+    else:
+        lines.append("  lanes: " + ", ".join(l["title"] for l in work))
+    tree = c.get("tree")
+    if tree:
+        t_parts = [f"{t['total_instances']}x {(t.get('model') + ' ') if t.get('model') else ''}{t['role']}"
+                   for t in tree.get("tiers") or []]
+        lines.append(f"  tree (depth {tree['depth']}, {tree['total_agents']} total / {tree['total_leaves']} leaves): "
+                     + " -> ".join(t_parts))
+    pl = c.get("placement") or {}
+    if pl.get("note"):
+        lines.append("  " + pl["note"])
     wf = c.get("workflow")
     if wf and wf.get("match") == "strong":
         lines.append(f"  workflow: {wf['name']} (owner {wf.get('owner')}; skills "

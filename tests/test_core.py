@@ -86,7 +86,8 @@ def test_signal():
     assert has_orchestration_signal("dream loop it")
     assert not has_orchestration_signal("what time is it in tokyo")
     assert parse("twelve lanes please").agents == 12
-    assert parse("50 agents").agents == patterns.MAX_AGENTS
+    assert parse("50 agents").agents == 50
+    assert parse("256 agents").agents == patterns.MAX_AGENTS
 
 
 def test_kanban_verifier_waits_for_the_work_it_checks():
