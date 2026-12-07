@@ -11,6 +11,9 @@ import json
 import re
 
 PORTS = ({"id": "in", "direction": "in", "schema": "Task"}, {"id": "out", "direction": "out", "schema": "Task"})
+# Executor harness ids accepted by kvnloo/aodl's fail-closed harnesses/catalog.json (excludes control-rooms like o8
+# and non-catalog placement targets like boat/rlm, which live in placement/budget metadata instead of node.harness).
+VALID_AODL_HARNESSES = frozenset({"hermes", "omp", "grok", "codex", "claude", "pi", "fx"})
 _ID_BAD = re.compile(r"[^A-Za-z0-9_.:-]+")
 
 
@@ -36,23 +39,29 @@ class Graph:
         self.labels: dict[str, str] = {}  # node id -> human label (kept outside the IR; IR is closed)
 
     def node(self, ident: str, kind: str, label: str = "", harness: str | None = None,
-             caps: tuple[str, ...] = ("execute",)) -> str:
-        n = {"id": ident, "kind": kind, "ports": [dict(p) for p in PORTS], "capabilities": list(caps),
-             "authorityCeiling": list(caps), "lifecycle": "declared"}
-        if harness and kind == "executor":
+             caps: tuple[str, ...] = ("execute",), tags: dict | None = None) -> str:
+        n: dict = {"id": ident, "kind": kind, "ports": [dict(p) for p in PORTS], "capabilities": list(caps),
+                   "authorityCeiling": list(caps), "lifecycle": "declared"}
+        if harness and kind == "executor" and harness in VALID_AODL_HARNESSES:
             n["harness"] = harness
+        if tags:
+            n["tags"] = dict(tags)
         self.nodes.append(n)
         self.labels[ident] = label or ident
         return ident
 
-    def edge(self, relation: str, frm: str, to: str, retries: int = 0) -> None:
-        self.edges.append({
+    def edge(self, relation: str, frm: str, to: str, retries: int = 0, delegation_depth: int = 0,
+             cardinality: dict | None = None) -> None:
+        e: dict = {
             "id": f"e-{frm}-{to}-{relation}", "relation": relation, "from": frm, "to": to,
             "fromPort": "out", "toPort": "in",
             "delivery": {"order": "ordered", "idempotent": True, "timeoutMs": 60000, "maxRetries": retries},
-            "authority": {"grant": ["execute"], "delegationDepth": 0},
+            "authority": {"grant": ["execute"], "delegationDepth": int(delegation_depth)},
             "provenance": {"sourceHash": self.hash},
-        })
+        }
+        if cardinality:
+            e["cardinality"] = dict(cardinality)
+        self.edges.append(e)
 
     def doc(self, policies: dict, constraints: dict, revision: int = 0) -> dict:
         return {

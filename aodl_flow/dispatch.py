@@ -21,14 +21,15 @@ import time
 from pathlib import Path
 
 from . import contract as K
+from . import patterns
 
 COND = Path(os.environ.get("Z0LIVE_CONDUCTOR", str(Path.home() / ".local/share/z0live/conductor")))
 CAP_NORMAL = 6  # conductor.py CAP["normal"]; past this it needs "turbo" (12)
-LONG_LIVED = {"craid", "supervisor", "pipeline"}
+LONG_LIVED = {"craid", "supervisor", "tier_tree", "pipeline"}
 
 
 def auto_target(c: dict) -> str:
-    if c["pattern"] in LONG_LIVED or c["say"]["gates"]:
+    if c["pattern"] in LONG_LIVED or c["say"]["gates"] or int(c.get("agents") or 0) > patterns.DEFAULT_LOCAL_MAX_AGENTS:
         return "kanban"
     return "conductor"
 
@@ -55,6 +56,7 @@ def conductor_text(c: dict) -> str:
                            "them and checks the merged result",
                  "pipeline": f"run it as {n} stages in order, each lane taking the previous stage's output",
                  "supervisor": f"1 lead lane that splits and merges, {n - 1} worker lanes",
+                 "tier_tree": f"hierarchical tree across {n} tier/reducer lanes",
                  "solo": "one lane that does it and proves it with real output"}.get(c["pattern"],
                                                                                       f"{n} lanes")
         acc = "; ".join(c.get("acceptance", [])[:2])

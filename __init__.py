@@ -54,24 +54,42 @@ _AGENTS = {"type": "integer", "minimum": 1, "maximum": patterns.MAX_AGENTS,
 _PATTERN = {"type": "string", "enum": PATTERN_IDS,
             "description": "Only if the user named one or the phrase clearly implies it; otherwise omit."}
 _OUTCOME = {"type": "string", "description": "The outcome the user expects, in their words, if they stated one."}
+_HARNESS = {"type": "string", "enum": ["hermes", "codex", "claude", "grok", "pi", "rlm", "fx", "boat"],
+            "description": "Only if the user named a model family or execution harness."}
+_TIERS = {
+    "type": "array",
+    "minItems": 2,
+    "maxItems": patterns.MAX_TREE_DEPTH,
+    "description": "Optional explicit multi-tier hierarchy: [{count, model?, role?, harness?}, ...].",
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["count"],
+        "properties": {
+            "count": {"type": "integer", "minimum": 1, "maximum": patterns.MAX_AGENTS},
+            "model": {"type": "string"},
+            "role": {"type": "string"},
+            "harness": {"type": "string"},
+        },
+    },
+}
 
 RUN_SCHEMA = {"name": "aodl_run", "description": (
     "Turn the user's request into an AODL contract and start it. Use whenever they ask for several agents, name a "
-    "pattern (swarm, best of N, dream loop, pipeline, supervisor, craid, mesh, auction) or asks to iterate on "
+    "pattern (swarm, best of N, dream loop, pipeline, supervisor, tier tree, craid, mesh, auction) or asks to iterate on "
     "something visual. Validates with the AODL spec, dispatches to TV conductor lanes (short/visible work) or "
     "kanban (durable builds, anything needing the user's yes/no), and puts the contract on the TV. Returns a "
     "phone-sized summary: read it to him as-is."),
     "parameters": {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {
         "text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN, "outcome": _OUTCOME,
-        "harness": {"type": "string", "enum": ["hermes", "codex", "claude", "grok"],
-                    "description": "Only if the user named a model family."},
+        "harness": _HARNESS, "tiers": _TIERS,
         "target": {"type": "string", "enum": ["auto", "conductor", "kanban", "none"], "default": "auto"},
     }}}
 PLAN_SCHEMA = {"name": "aodl_plan", "description": "Preview the AODL contract for a request without starting "
                "anything (use when the user says 'what would you do' / 'plan it').",
                "parameters": {"type": "object", "additionalProperties": False, "required": ["text"],
                               "properties": {"text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN,
-                                             "outcome": _OUTCOME}}}
+                                             "outcome": _OUTCOME, "harness": _HARNESS, "tiers": _TIERS}}}
 STATUS_SCHEMA = {"name": "aodl_status", "description": "Newest AODL contracts with live lane state and what each "
                  "is waiting on (often the user's pick). Read only.",
                  "parameters": {"type": "object", "additionalProperties": False, "properties": {
@@ -111,7 +129,9 @@ def _j(obj: Any) -> str:
 
 def _brief(c: dict) -> dict:
     return {"id": c["id"], "revision": c.get("revision", 0), "status": c.get("status"), "pattern": c["pattern"],
-            "agents": c["agents"], "valid": c["valid"], "issues": c.get("issues", [])[:3],
+            "agents": c["agents"], "model": c.get("model"), "harness": c.get("harness"),
+            "placement": c.get("placement"), "tree": c.get("tree"),
+            "valid": c["valid"], "issues": c.get("issues", [])[:3],
             "say": K.summary(c), "lanes": [{"title": l["title"], "role": l["role"], "state": l.get("state")}
                                            for l in c["lanes"]],
             "dispatch": {k: v for k, v in (c.get("dispatch") or {}).items() if k != "text"},
@@ -146,8 +166,8 @@ def register(ctx) -> None:
     def run(args: dict, **_kw) -> str:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
-                        outcome=args.get("outcome"), harness=args.get("harness"), aodl_root=cfg("aodl_root"),
-                        source="tool", workflows_path=cfg("workflows_path"))
+                        outcome=args.get("outcome"), harness=args.get("harness"), tiers=args.get("tiers"),
+                        aodl_root=cfg("aodl_root"), source="tool", workflows_path=cfg("workflows_path"))
             extra = go(c, args.get("target") or "auto")
             return _j({**_brief(K.load(c["id"])), **extra})
         except Exception as e:  # noqa: BLE001
@@ -157,8 +177,8 @@ def register(ctx) -> None:
     def plan(args: dict, **_kw) -> str:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
-                        outcome=args.get("outcome"), aodl_root=cfg("aodl_root"), source="plan",
-                        workflows_path=cfg("workflows_path"))
+                        outcome=args.get("outcome"), harness=args.get("harness"), tiers=args.get("tiers"),
+                        aodl_root=cfg("aodl_root"), source="plan", workflows_path=cfg("workflows_path"))
             return _j({**_brief(c), "target_if_run": dispatch.auto_target(c)})
         except Exception as e:  # noqa: BLE001
             return _j({"error": f"{type(e).__name__}: {e}"})
@@ -234,10 +254,13 @@ def register(ctx) -> None:
             cs = K.latest(5)
             return "\n\n".join(K.summary(dispatch.sync(c)) + f"\n  id {c['id']} · {c.get('status')}" for c in cs) \
                 or "No AODL contracts yet. Try: /aodl best of 3 on the TV home view, I wanna pick"
-        if raw.startswith("plan "):
-            c = K.build(raw[5:], aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
-            return K.summary(c) + f"\n  id {c['id']} (not started; /aodl {raw[5:]} to run)"
-        c = K.build(raw, aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
+        try:
+            if raw.startswith("plan "):
+                c = K.build(raw[5:], aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
+                return K.summary(c) + f"\n  id {c['id']} (not started; /aodl {raw[5:]} to run)"
+            c = K.build(raw, aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
+        except patterns.BoundsError as e:
+            return f"AODL refused: {e}"
         extra = go(c, "auto")
         tv = extra.get("tv") or {}
         return (K.summary(c) + f"\n  id {c['id']} · sent to {(extra.get('dispatch') or {}).get('target', 'nowhere')}"

@@ -9,20 +9,80 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 
-from .patterns import MAX_AGENTS, PATTERNS
+from .patterns import MAX_AGENTS, MODEL_TO_HARNESS, PATTERNS
 
-NUM = {"one": 1, "a": 1, "single": 1, "two": 2, "couple": 2, "pair": 2, "three": 3, "few": 3, "four": 4,
-       "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "dozen": 12}
-_NUMW = "|".join(sorted(NUM, key=len, reverse=True))
-RX_COUNT = re.compile(rf"\b(\d{{1,2}}|{_NUMW})\s+(?:\w+\s+)?(agents?|lanes?|workers?|bots?|codex(?:es)?|"
-                      rf"variants?|candidates?|options?|versions?|scouts?)\b", re.I)
-RX_BEST = re.compile(rf"\bbest[- ]of[- ](\d{{1,2}}|{_NUMW})\b", re.I)
+NUM = {
+    "one": 1, "a": 1, "an": 1, "single": 1, "two": 2, "couple": 2, "pair": 2, "three": 3, "few": 3, "four": 4,
+    "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "dozen": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "hundred": 100,
+}
+_NUM_SIMPLE = {k: v for k, v in NUM.items() if k != "hundred"}
+_NUMW = "|".join(sorted(_NUM_SIMPLE, key=len, reverse=True))
+_NUM_COMPOUND = (
+    rf"(?:\d+|(?:(?:one|a|two|three)\s+hundred(?:\s+(?:and\s+)?(?:{_NUMW})(?:[- ](?:{_NUMW}))?)?)|"
+    rf"(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[- ](?:one|two|three|four|five|six|seven|eight|nine))|"
+    rf"(?:{_NUMW}))"
+)
+
+# Model & tier names (distinct from execution harness: e.g. model="haiku", harness="claude", placement="fx"/"boat").
+MODEL_WORDS = ("opus", "sonnet", "haiku", "fable", "codex", "gpt", "grok", "gemini", "luna", "terra", "sol", "astra")
+TIER_MOD_MODELS = MODEL_WORDS + ("free", "local")
+_TIER_MODEL_RX = "|".join(sorted(TIER_MOD_MODELS + ("claude", "hermes"), key=len, reverse=True))
+_AGENT_NOUN = r"(?:agents?|subagents?|sub-agents?|lanes?|workers?|bots?|codex(?:es)?|scouts?|supervisors?|managers?|leads?)"
+_VARIANT_NOUN = r"(?:variants?|candidates?|options?|versions?)"
+_MOD_TOKEN = (
+    rf"(?:{_TIER_MODEL_RX}|tier|max|mini|pro|flash|warm|fast|cheap|parallel|independent|specialist|"
+    r"research|coding|worker|lead|supervisor|sub|deep|audit|v?\d+(?:\.\d+)?|[&+/])"
+)
+
+# Explicit agent counts take priority over variant/version nouns ("show me a version ... using 50 haiku agents"
+# must parse to 50 haiku agents, NEVER best_of_n x1 from "a version").
+RX_AGENT_COUNT = re.compile(
+    rf"\b({_NUM_COMPOUND})\s+(?:((?:{_MOD_TOKEN}\s+){{1,5}}|(?:\w+\s+))?)({_AGENT_NOUN})\b",
+    re.I,
+)
+# Kept as an alias for callers importing RX_COUNT directly; uses unconstrained digit width (no \d{1,2} clamp).
+RX_COUNT = RX_AGENT_COUNT
+RX_VARIANT_COUNT = re.compile(
+    rf"\b({_NUM_COMPOUND})\s+(?:((?:{_MOD_TOKEN}\s+){{1,3}}|(?:\w+\s+))?)({_VARIANT_NOUN})\b",
+    re.I,
+)
+RX_BEST = re.compile(rf"\bbest[- ]of[- ]({_NUM_COMPOUND})\b", re.I)
 # "swarm of 2", "team of five", "3-way", "x4", "with 6"
 _GROUP = sorted({"team", "squad", "group", "pool", "panel", "fleet", "bunch", "army"} |
                 {a for p in PATTERNS.values() for a in p.aliases if " " not in a and a.isalpha() and len(a) > 3},
                 key=len, reverse=True)
-RX_COUNT2 = re.compile(rf"\b(?:{'|'.join(map(re.escape, _GROUP))})\s+(?:of|with)\s+(\d{{1,2}}|{_NUMW})\b|"
-                       rf"\b(\d{{1,2}})[- ]way\b|\b({_NUMW})-way\b|\bx\s?(\d{{1,2}})\b", re.I)  # not "a way"/"one way"
+RX_COUNT2 = re.compile(rf"\b(?:{'|'.join(map(re.escape, _GROUP))})\s+(?:of|with)\s+({_NUM_COMPOUND})\b|"
+                       rf"\b(\d+)[- ]way\b|\b({_NUMW})-way\b|\bx\s?(\d+)\b", re.I)  # not "a way"/"one way"
+
+# Multi-tier hierarchy expressions:
+#   "5 opus agents manage 10 sonnet agents each, and each sonnet agent manages 5 haiku agents"
+#   "3 opus -> 5 sonnet -> 4 haiku"
+#   "1 haiku managing 2 haiku"
+_TIER_VER = r"(?:\s+\d+(?:\.\d+)?)?"
+RX_TIER_STEP = re.compile(
+    rf"(?<![\w-])(?P<num>{_NUM_COMPOUND})\s*(?:x\s*)?"
+    rf"(?:(?P<model>{_TIER_MODEL_RX}){_TIER_VER}(?:\s+(?:max|mini|pro|flash|tier))?(?:\s+(?P<role1>{_AGENT_NOUN}))?"
+    rf"|(?P<role2>{_AGENT_NOUN}))(?![\w-])",
+    re.I,
+)
+_MANAGE_VERB = (
+    r"(?:manag(?:e|es|ing)|lead(?:s|ing)?|supervis(?:e|es|ing)|oversee(?:s|ing)?|"
+    r"orchestrat(?:e|es|ing)|direct(?:s|ing)?|control(?:s|ling)?|over)"
+)
+_BRIDGE_VERB = rf"(?:{_MANAGE_VERB}|spawns?|runs?|has|have)"
+RX_TIER_CONN = re.compile(
+    r"(?:"
+    r"\s*(?:->|→|=>)\s*"
+    rf"|(?:\s+each)?\s*(?:[,;]\s*)?(?:each\s+)?{_MANAGE_VERB}\s+"
+    rf"|\s*(?:each\s*)?(?:[,;]|\band\b|\bthen\b|\bwhere\b)+(?:\s*(?:and|then|where))?\s+"
+    rf"(?:each|every)\s+(?:(?:{_TIER_MODEL_RX}){_TIER_VER}\s+)?(?:(?:{_AGENT_NOUN}|one)\s+)?{_BRIDGE_VERB}\s+"
+    r")",
+    re.I,
+)
+
 RX_OUTCOME = re.compile(r"\b(?:i (?:want|expect|need)|so that|the outcome (?:is|should be)|done when|"
                         r"until|end result|goal is)\b[:,]?\s*(.+)", re.I)
 # Plural agents with no number: "by spawning agents", "fan out", "use several agents". Not one agent (11-28:
@@ -36,8 +96,20 @@ RX_MANY = re.compile(r"\b(?:spawn(?:s|ing)?|launch(?:es|ing)?|start(?:s|ing)?|us
 RX_AODL_ASK = re.compile(r"\b(?:run|put|send|do|push|route|use|start|kick off)\s+(?:it|this|that|these|them|the \w+)?"
                          r"\s*(?:through|via|with|as|in|into|on)?\s*(?:an?\s+)?aodl\b|\baodl[_ ](?:run|plan)\b|"
                          r"^\s*/aodl\b", re.I)
-HARNESS = {"codex": ("codex", "gpt", "sol"), "claude": ("claude", "opus", "sonnet"),
-           "hermes": ("hermes",), "grok": ("grok",)}
+HARNESS = {
+    "codex": ("codex", "gpt", "sol"),
+    "claude": ("claude", "opus", "sonnet", "haiku", "fable"),
+    "hermes": ("hermes",),
+    "grok": ("grok",),
+    "fx": ("fx",),
+    "boat": ("boat.dev", "boat"),
+    "rlm": ("rlm",),
+    "pi": ("pi",),
+}
+RX_EXPLICIT_RUNTIME = re.compile(
+    r"\b(?:on|via|with|in|using|through|to)\s+(?:an?\s+)?(boat\.dev|boat|fx|rlm|pi)\b",
+    re.I,
+)
 # strong: the word alone makes it a taste call. weak: only with an aesthetic cue (RX_AESTHETIC), since "page",
 # "screen", "edit", "name", "voice" are just as often plain technical work.
 TASTE = {
@@ -85,7 +157,9 @@ RX_MUSING = re.compile(rf"\b(?:might|may|could|would)(?:n'?t)?\s+(?:{_ADV})*"
                        r"thought|said|built|sent|spent|went|\w+ed|\w+en)\b|"
                        r"seem\b|become\b|end up\b)", re.I)
 RX_CLAUSE_SPLIT = re.compile(r"[,;:]|\s+(?=(?:but|because|since|so|though|although|whereas)\b)", re.I)
-RX_SENT = re.compile(r"[^.!?\n]+")
+# Split on sentence punctuation without breaking decimal versions ("5.5") or domains ("boat.dev").
+RX_SENT_SPLIT = re.compile(r"(?:(?<!\w)\.|(?<=\w)\.(?!\w)|[!?]|\n)+")
+RX_SENT = re.compile(r"[^.!?\n]+")  # kept for backwards compatibility with any direct importer
 
 
 def _unmused(s: str) -> str:
@@ -112,6 +186,8 @@ class Request:
     pattern: str | None = None
     pattern_said: str | None = None
     harness: str | None = None
+    model: str | None = None
+    tiers: list[dict] = field(default_factory=list)
     outcome: str | None = None
     taste: str | None = None
     wants_pick: bool = False
@@ -127,18 +203,136 @@ def _word_hit(text: str, word: str) -> bool:
     return re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", text, re.I) is not None
 
 
-def _count(t: str) -> re.Match | None:
-    """RX_COUNT, but a bare "a" counts only right next to its noun: "a specialist bot profile" is not 1 agent."""
+def _parse_num(s: str) -> int | None:
+    raw = (s or "").strip().lower()
+    if not raw:
+        return None
+    if raw.isdigit():
+        return int(raw)
+    if raw in NUM:
+        return NUM[raw]
+    parts = [p for p in raw.replace("-", " ").split() if p != "and"]
+    if not parts:
+        return None
+    total, i = 0, 0
+    while i < len(parts):
+        p = parts[i]
+        if i + 1 < len(parts) and parts[i + 1] == "hundred" and p in NUM:
+            total += NUM[p] * 100
+            i += 2
+        elif p in NUM:
+            total += NUM[p]
+            i += 1
+        else:
+            return None
+    return total if total > 0 else None
+
+
+def _extract_model(text: str, allow_tier_words: bool = False) -> str | None:
+    if not text:
+        return None
+    words = TIER_MOD_MODELS if allow_tier_words else MODEL_WORDS
+    for w in words:
+        if _word_hit(text, w):
+            return w
+    return None
+
+
+def _role_from_noun(noun: str | None) -> str | None:
+    if not noun:
+        return None
+    n = noun.strip().lower()
+    if n.startswith(("supervisor", "manager")):
+        return "supervisor"
+    if n.startswith("lead"):
+        return "lead"
+    if n.startswith(("worker", "scout")):
+        return "worker"
+    return None
+
+
+def _parse_tiers(t: str) -> tuple[list[dict], str | None]:
+    """Parse natural-language multi-tier trees like:
+      - '5 opus agents manage 10 sonnet agents each, and each sonnet agent manages 5 haiku agents'
+      - '3 opus -> 5 sonnet -> 4 haiku'
+      - '1 haiku managing 2 haiku'
+    Returns (tiers, matched_span). Preserves chains of any depth so over-deep trees fail closed later.
+    """
     pos = 0
-    while (m := RX_COUNT.search(t, pos)) is not None:
-        if m.group(1).lower() != "a" or re.fullmatch(r"a\s+\S+", m.group(0), re.I):
+    best_chain: list[dict] = []
+    best_span: str | None = None
+    while (first := RX_TIER_STEP.search(t, pos)) is not None:
+        steps = [first]
+        end = first.end()
+        while (conn := RX_TIER_CONN.match(t, end)) is not None:
+            nxt = RX_TIER_STEP.match(t, conn.end())
+            if nxt is None:
+                break
+            steps.append(nxt)
+            end = nxt.end()
+        if len(steps) >= 2:
+            raw_tiers: list[dict] = []
+            valid = True
+            for i, sm in enumerate(steps):
+                cnt = _parse_num(sm.group("num"))
+                if cnt is None or cnt < 1:
+                    valid = False
+                    break
+                # Guard bare "a" unless paired with an unambiguous model or explicit role noun
+                if sm.group("num").strip().lower() in ("a", "an"):
+                    m_tok = (sm.group("model") or "").lower()
+                    if m_tok in ("free", "local") and not sm.group("role1"):
+                        valid = False
+                        break
+                model = sm.group("model").lower() if sm.group("model") else None
+                if model in ("claude", "hermes"):
+                    # harness name in a tier step: keep as harness unless no model given
+                    t_harness, model = model, None
+                else:
+                    t_harness = MODEL_TO_HARNESS.get(model) if model else None
+                explicit_role = _role_from_noun(sm.group("role1") or sm.group("role2"))
+                role = explicit_role or ("supervisor" if i == 0 else ("worker" if i == len(steps) - 1 else "lead"))
+                entry: dict = {"count": cnt, "role": role}
+                if model:
+                    entry["model"] = model
+                if t_harness:
+                    entry["harness"] = t_harness
+                raw_tiers.append(entry)
+            if valid and len(raw_tiers) > len(best_chain):
+                best_chain = raw_tiers
+                best_span = t[first.start():end].strip()
+                pos = end
+                continue
+        pos = first.start() + 1
+    return best_chain, best_span
+
+
+def _count(t: str) -> re.Match | None:
+    """RX_AGENT_COUNT, but a bare 'a'/'an' counts only right next to its noun ('a specialist bot profile' is not 1 agent)."""
+    pos = 0
+    while (m := RX_AGENT_COUNT.search(t, pos)) is not None:
+        num_tok = m.group(1).strip().lower()
+        mod_tok = (m.group(2) or "").strip()
+        if num_tok not in ("a", "an") or not mod_tok:
             return m
         pos = m.start() + 1
     return None
 
 
+def _variant_count(t: str) -> tuple[re.Match, int] | None:
+    """Variant/option/version counts only trigger best_of_n when count >= 2 ('show me a version' is never best_of_n x1)."""
+    pos = 0
+    while (m := RX_VARIANT_COUNT.search(t, pos)) is not None:
+        cnt = _parse_num(m.group(1))
+        if cnt is not None and cnt >= 2:
+            return m, cnt
+        pos = m.start() + 1
+    return None
+
+
 def _cue(s: str) -> bool:
-    return bool(_count(s) or RX_BEST.search(s) or RX_COUNT2.search(s) or RX_MANY.search(s))
+    return bool(_parse_tiers(s)[0] or _count(s) or _variant_count(s) or RX_BEST.search(s) or RX_COUNT2.search(s)
+                or RX_MANY.search(s))
 
 
 @dataclass
@@ -150,7 +344,7 @@ class _Scope:
 
 
 def _scope(t: str) -> _Scope:
-    sents = [s.strip() for s in RX_SENT.findall(t) if s.strip()]
+    sents = [s.strip() for s in RX_SENT_SPLIT.split(t) if s.strip()]
     directive = [u for s in sents if not RX_HYPOTHETICAL.search(s) and (u := _unmused(s))]
     short = len(t.split()) <= SHORT_WORDS
     generic = directive if short else [s for s in directive if _cue(s)]
@@ -161,29 +355,70 @@ def _generic(alias: str, pid: str) -> bool:
     return (pid == "dream_loop" and "dream" not in alias) or alias in GENERIC
 
 
-def parse(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None) -> Request:
+def parse(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None,
+          tiers: list[dict] | None = None) -> Request:
     r = Request(text=text.strip())
     t_all = RX_NAMED_SURFACE.sub(_neutral, r.text)
     sc = _scope(t_all)
     t = sc.directive
+
+    # 1. Multi-tier hierarchy ("5 opus agents manage 10 sonnet agents each, and each sonnet agent manages 5 haiku agents")
+    if tiers is not None:
+        r.tiers = [dict(x) for x in tiers]
+        if len(r.tiers) >= 2:
+            r.pattern = "tier_tree"
+            r.pattern_said = "explicit tiers"
+    else:
+        parsed_tiers, tier_span = _parse_tiers(t)
+        if parsed_tiers:
+            r.tiers = parsed_tiers
+            leaves = 1
+            for tier in parsed_tiers:
+                leaves *= int(tier["count"])
+            r.agents = leaves
+            r.pattern, r.pattern_said = "tier_tree", tier_span
+            if tier_span:
+                r.said.append(tier_span)
+
+    # 2. Explicit "best of N"
     m = RX_BEST.search(t)
-    if m:
-        k = m.group(1).lower()
-        r.agents = int(k) if k.isdigit() else NUM[k]
-        r.pattern, r.pattern_said = "best_of_n", m.group(0)
-        r.said.append(m.group(0))
+    if m and not r.tiers:
+        cnt = _parse_num(m.group(1))
+        if cnt is not None:
+            r.agents = cnt
+            r.pattern, r.pattern_said = "best_of_n", m.group(0)
+            r.said.append(m.group(0))
+
+    # 3. Explicit agent counts ("50 haiku agents", "100 free agents", "250 agents") win over incidental variant nouns
+    count_mod = ""
     m = _count(t)
     if m and r.agents is None:
-        k = m.group(1).lower()
-        r.agents = int(k) if k.isdigit() else NUM[k]
-        r.said.append(m.group(0))
-        if re.match(r"(variants?|candidates?|options?|versions?)", m.group(2), re.I) and not r.pattern:
-            r.pattern, r.pattern_said = "best_of_n", m.group(2)
+        cnt = _parse_num(m.group(1))
+        if cnt is not None:
+            r.agents = cnt
+            count_mod = (m.group(2) or "").strip()
+            r.said.append(m.group(0))
+            if count_mod:
+                r.model = _extract_model(count_mod, allow_tier_words=True)
+
+    # 4. Group counts ("swarm of 5", "team of five", "3-way", "x4")
     m = RX_COUNT2.search(t)
     if m and r.agents is None:
-        k = next(g for g in m.groups() if g).lower()
-        r.agents = int(k) if k.isdigit() else NUM[k]
-        r.said.append(m.group(0))
+        k = next(g for g in m.groups() if g)
+        cnt = _parse_num(k)
+        if cnt is not None:
+            r.agents = cnt
+            r.said.append(m.group(0))
+
+    # 5. Variant/option/version counts ONLY when >= 2 and no explicit agent count already matched
+    vc = _variant_count(t)
+    if vc and r.agents is None:
+        vm, cnt = vc
+        r.agents = cnt
+        r.said.append(vm.group(0))
+        if not r.pattern:
+            r.pattern, r.pattern_said = "best_of_n", vm.group(3)
+
     if not r.pattern:
         # longest alias first so "dream loop" beats "loop" and "best of" beats nothing
         hits = sorted(((a, pid) for pid, p in PATTERNS.items() for a in p.aliases
@@ -195,10 +430,32 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
         if pick:
             r.pattern_said, r.pattern = pick
             r.said.append(pick[0])
-    for h, words in HARNESS.items():
-        if any(_word_hit(t, w) for w in words):
-            r.harness = h
-            break
+
+    # Model extraction (if not already pulled from the count phrase or multi-tier tree)
+    if r.tiers:
+        tier_models = {tier["model"] for tier in r.tiers if tier.get("model")}
+        if len(tier_models) == 1:
+            r.model = next(iter(tier_models))
+    elif r.model is None:
+        r.model = _extract_model(t, allow_tier_words=False)
+
+    # Harness extraction: explicit scale runtime ("on boat.dev", "using fx") > count-phrase model family > general scan
+    rm = RX_EXPLICIT_RUNTIME.search(t)
+    if rm:
+        rt = rm.group(1).lower()
+        r.harness = "boat" if rt.startswith("boat") else rt
+    elif r.model and r.model in MODEL_TO_HARNESS:
+        r.harness = MODEL_TO_HARNESS[r.model]
+    elif r.tiers:
+        tier_harnesses = {tier["harness"] for tier in r.tiers if tier.get("harness")}
+        if len(tier_harnesses) == 1:
+            r.harness = next(iter(tier_harnesses))
+    if r.harness is None:
+        for h, words in HARNESS.items():
+            if any(_word_hit(t, w) for w in words):
+                r.harness = h
+                break
+
     m = RX_OUTCOME.search(t)
     if m:
         o = m.group(1).strip().rstrip(".")
@@ -214,14 +471,16 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
         if m.group(0) not in r.said:
             r.said.append(m.group(0))
     # explicit args from the caller (a tool call, the voice planner) win over the text
-    if agents:
-        r.agents = agents
+    if agents is not None:
+        r.agents = int(agents)
     if pattern:
         r.pattern = _resolve(pattern) or r.pattern
     if outcome:
         r.outcome = outcome
+    # Never silently clamp r.agents to 12 or MAX_AGENTS here: preserve exact requested count so contract/builders
+    # can recommend placement (>12) or fail closed (>256) honestly.
     if r.agents is not None:
-        r.agents = max(1, min(int(r.agents), MAX_AGENTS))
+        r.agents = int(r.agents)
     return r
 
 
@@ -259,6 +518,8 @@ def _resolve(name: str) -> str | None:
     n = name.strip().lower().replace("-", "_").replace(" ", "_")
     if n in PATTERNS:
         return n
+    if n in ("hierarchical_supervisor", "tier_tree", "multi_tier", "multitier"):
+        return "tier_tree"
     for pid, p in PATTERNS.items():
         if name.strip().lower() in p.aliases or n == p.name.lower().replace(" ", "_"):
             return pid
