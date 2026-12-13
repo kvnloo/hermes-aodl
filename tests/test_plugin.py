@@ -63,14 +63,23 @@ def main():
 def smoke(TMP: Path):
     ctx = load()
     assert set(ctx.tools) == {"aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates",
-                              "aodl_patterns", "aodl_workflows"}, ctx.tools
+                              "aodl_patterns", "aodl_routes", "aodl_workflows"}, ctx.tools
+    rts = call(ctx, "aodl_routes")
+    assert any(r["name"] == "review" for r in rts["routes"]), rts
+    assert any(r["name"] == "ask-fable" and r.get("ask_locked") for r in rts["routes"]), rts
     wf = json.loads(ctx.tools["aodl_workflows"][0]({"query": "dream loop this hero shot"}))
     assert wf["match"] and wf["match"]["id"] == "dream-loop" and wf["match"]["owner"] == "director", wf
     assert "pre_llm_call" in ctx.hooks and "aodl" in ctx.commands
 
     pats = call(ctx, "aodl_patterns")["patterns"]
-    assert len(pats) == 11 and any(p["id"] == "mesh" and not p["runs_in_hermes"] for p in pats)
+    assert len(pats) == 14 and any(p["id"] == "mesh" and not p["runs_in_hermes"] for p in pats)
     assert any(p["id"] == "tier_tree" and p["runs_in_hermes"] for p in pats)
+    assert all(any(p["id"] == pid and p["runs_in_hermes"] for p in pats) for pid in ("council", "cross_review", "hill_climb"))
+
+    # target='delegate' compiles wave-ordered delegate_task routes and writes ask-* hard-lock grants
+    dr = call(ctx, "aodl_run", text="run a council with Astra and Opus + Fable advisor", target="delegate")
+    assert dr["valid"] and dr["pattern"] == "council" and dr["dispatch"]["target"] == "delegate", dr
+    assert dr["dispatch"]["grant"] and "ask-astra" in dr["dispatch"]["grant"]["routes"], dr["dispatch"]
 
     p = call(ctx, "aodl_plan", text="swarm of 4 on auditing dead code across the repos")
     assert p["pattern"] == "fanout" and p["agents"] == 4 and p["valid"] and p["target_if_run"] == "conductor"

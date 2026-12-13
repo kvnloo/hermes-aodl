@@ -108,8 +108,8 @@ class RealAsksStillWork(unittest.TestCase):
         # Kevin's exact sentences from earlier contracts (all long messages); a first cut of this fix dropped them
         cases = [
             ("then, once we have a rubric, you can start a hill climb and continuously iterate on the issue and "
-             "improve it until it hits a high quality bar", "critic_loop"),                    # c1128-230916
-            ("use the abab metaresearch loop across hermes dependency graph", "critic_loop"),    # c1129-202711
+             "improve it until it hits a high quality bar", "hill_climb"),                      # c1128-230916
+            ("use the abab metaresearch loop across hermes dependency graph", "hill_climb"),     # c1129-202711
             ("in parallel run the same system for decision models, SLMs, local decision models", "fanout"),  # 021034
             ("so I really just need you to orchestrate all of this and keep everything in line like your only goal "
              "is to be a product manager and coordinate all of these lanes", "supervisor"),      # c1129-114826

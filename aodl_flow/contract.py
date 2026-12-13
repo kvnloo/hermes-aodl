@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import patterns, say, topology, workflows
+from . import delegation, patterns, say, topology, workflows
 from .ir import Graph, safe_id, sha256
 from .parse import Request, parse
 
@@ -163,14 +163,20 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
     g = Graph(cid, f"aodl-flow:{source}", src_hash)
     built = pat.build(
         g, n, req.harness, decision["taste"],
-        tiers=req.tiers or None, model=req.model,
+        tiers=req.tiers or None, model=req.model, models=req.models or None,
+        advisor=req.advisor, profile=req.profile,
         max_agents=max_agents, max_leaves=max_agents, max_depth=max_depth,
     )
     _gate_tail(g, decision)
     if decision["attention"]:
         built.constraints["budgets"]["attention"] = max(built.constraints["budgets"].get("attention", 0),
                                                         decision["attention"])
+    if req.budget:
+        built.constraints["budgets"]["ownerBudget"] = req.budget
+    if req.advisor:
+        built.constraints["budgets"]["advisor"] = req.advisor
     doc = g.doc(built.policies, built.constraints)
+    doc["policies"]["delegation"] = delegation.build_delegation_policy(doc, built.lanes, req, pid)
 
     issues, plan, compile_issues = [], None, []
     try:
@@ -199,7 +205,8 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
     contract = {
         "id": cid, "created": created, "source": source, "utterance": text, "goal": text, "request": req.as_dict(),
         "pattern": pid, "pattern_name": pat.name, "pattern_plain": pat.plain, "why": why, "agents": n,
-        "model": req.model, "harness": req.harness, "placement": built.placement, "tree": built.tree,
+        "model": req.model, "models": req.models, "advisor": req.advisor, "profile": req.profile,
+        "budget": req.budget, "harness": req.harness, "placement": built.placement, "tree": built.tree,
         "outcome": req.outcome,
         "acceptance": _acceptance(req, decision),
         "say": decision, "notes": built.notes,
@@ -208,6 +215,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
         "topology": topology.pick(pid, doc, aodl_root),
         "workflow": workflows.brief(wf),
     }
+    contract["delegation_plan"] = delegation.compile_delegation_plan(contract)
     save(contract)
     return contract
 
