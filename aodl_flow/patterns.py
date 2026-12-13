@@ -615,7 +615,11 @@ def b_council(g: Graph, n: int, harness: str | None, taste: bool, model: str | N
 def b_cross_review(g: Graph, n: int, harness: str | None, taste: bool, model: str | None = None,
                    models: list[str] | None = None, advisor: str | None = None,
                    max_agents: int = MAX_AGENTS, **_kw) -> Built:
-    """Maker + independent cross-model reviewer / second opinion / red-team audit."""
+    """Maker + independent cross-model reviewer / second opinion / red-team audit.
+
+    With 1 reviewer: maker -> single cross-model verifier (`review`).
+    With N >= 2 reviewers: maker -> N parallel cross-model critic executors -> single unified verifier (`review`).
+    """
     check_agent_bounds(n, max_agents=max_agents)
     reviewers = max(1, min(n, 8))
     rev_model = (models[0] if models else model)
@@ -623,16 +627,11 @@ def b_cross_review(g: Graph, n: int, harness: str | None, taste: bool, model: st
     maker = g.node("maker", "executor", "prepare context / diff / artifact", _effective_harness(harness, 1))
     g.edge("dependency", "intent", maker)
     lanes: list[dict] = [{"node": maker, "role": "work", "title": "prepare subject", "route": "build"}]
-    for i in range(1, reviewers + 1):
-        vid = f"review{i}" if reviewers > 1 else "review"
-        g.node(vid, "verifier", f"cross-model review {i}" if reviewers > 1 else "cross-model review")
-        g.edge("critique", maker, vid)
-        g.edge("verification", maker, vid, retries=1)
-        rlane: dict = {
-            "node": vid,
-            "role": "critic",
-            "title": f"cross-model review {i}" if reviewers > 1 else "cross-model review",
-        }
+    if reviewers == 1:
+        g.node("review", "verifier", "cross-model review")
+        g.edge("critique", maker, "review")
+        g.edge("verification", maker, "review", retries=1)
+        rlane: dict = {"node": "review", "role": "critic", "title": "cross-model review"}
         if rev_model:
             rlane["model"] = rev_model
             rlane["explicit_ask"] = True
@@ -641,8 +640,30 @@ def b_cross_review(g: Graph, n: int, harness: str | None, taste: bool, model: st
         if advisor:
             rlane["advisor"] = advisor
         lanes.append(rlane)
+        pol = static(["sequence", "retry"], "all")
+    else:
+        g.node("review", "verifier", "unified cross-model verdict")
+        for i in range(1, reviewers + 1):
+            cid = f"critic{i}"
+            cm = (models[i - 1] if models and i - 1 < len(models) else rev_model)
+            ch = _effective_harness(MODEL_TO_HARNESS.get(cm) if cm else harness, reviewers)
+            g.node(cid, "executor", f"cross-model critic {i}", ch, tags=_node_tags(model=cm, harness=ch, n=reviewers))
+            g.edge("dependency", maker, cid)
+            g.edge("critique", cid, "review")
+            g.edge("verification", cid, "review", retries=1)
+            clane: dict = {"node": cid, "role": "critic", "title": f"cross-model critic {i} of {reviewers}"}
+            if cm:
+                clane["model"] = cm
+                clane["explicit_ask"] = True
+            else:
+                clane["route"] = "review"
+            if advisor:
+                clane["advisor"] = advisor
+            lanes.append(clane)
+        lanes.append({"node": "review", "role": "critic", "title": "unified cross-model verdict", "route": "review"})
+        pol = static(["sequence", "fanout", "retry"], "all")
     built = Built(
-        static(["sequence", "retry"], "all"),
+        pol,
         {"budgets": _budget(reviewers + 1), "termination": {"on": "verifier.succeeded"}},
         lanes,
         ["independent cross-model reviewer (never rubber-stamps with the maker model)"],
