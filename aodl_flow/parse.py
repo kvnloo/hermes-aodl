@@ -27,8 +27,26 @@ _NUM_COMPOUND = (
 )
 
 # Model & tier names (distinct from execution harness: e.g. model="haiku", harness="claude", placement="fx"/"boat").
-MODEL_WORDS = ("opus", "sonnet", "haiku", "fable", "codex", "gpt", "grok", "gemini", "luna", "terra", "sol", "astra")
+MODEL_WORDS = (
+    "opus", "sonnet", "haiku", "fable", "codex", "gpt", "grok", "gemini", "neon", "carbon",
+    "luna", "terra", "sol", "astra", "daybreak", "groq", "sr",
+)
 TIER_MOD_MODELS = MODEL_WORDS + ("free", "local")
+RX_FABLE_ADVISOR = re.compile(
+    r"\b(?:fable\s+advisor|--advisor\s+fable|with\s+(?:the\s+)?(?:fable\s+)?advisor|"
+    r"use\s+(?:the\s+)?advisor|advisor\s+on\s+(?:opus|sonnet|haiku))\b",
+    re.I,
+)
+RX_BUDGET = re.compile(
+    r"\b(?:\d+(?:\.\d+)?%\s+(?:weekly\s+)?(?:usage\s+)?budget|\$\d+(?:\.\d+)?k?\s*(?:overnight|budget|max|cap)?|"
+    r"budget\s+of\s+[\$\d%a-z ._-]{2,40})\b",
+    re.I,
+)
+RX_PUBLIC_OSS = re.compile(r"\b(?:sr:?free|vllm[- ]?sr|free[- ]?tier|groq|public\s+oss|zero[- ]?quota)\b", re.I)
+RX_PROFILE_BOT = re.compile(
+    r"\b(?:@?(director|poteto|matt|evolve|intel)|poteto\s+mode|the\s+director)\b",
+    re.I,
+)
 _TIER_MODEL_RX = "|".join(sorted(TIER_MOD_MODELS + ("claude", "hermes"), key=len, reverse=True))
 _AGENT_NOUN = r"(?:agents?|subagents?|sub-agents?|lanes?|workers?|bots?|codex(?:es)?|scouts?|supervisors?|managers?|leads?)"
 _VARIANT_NOUN = r"(?:variants?|candidates?|options?|versions?)"
@@ -97,9 +115,9 @@ RX_AODL_ASK = re.compile(r"\b(?:run|put|send|do|push|route|use|start|kick off)\s
                          r"\s*(?:through|via|with|as|in|into|on)?\s*(?:an?\s+)?aodl\b|\baodl[_ ](?:run|plan)\b|"
                          r"^\s*/aodl\b", re.I)
 HARNESS = {
-    "codex": ("codex", "gpt", "sol"),
+    "codex": ("codex", "gpt", "sol", "astra", "terra", "luna", "daybreak"),
     "claude": ("claude", "opus", "sonnet", "haiku", "fable"),
-    "hermes": ("hermes",),
+    "hermes": ("hermes", "neon", "gemini", "carbon"),
     "grok": ("grok",),
     "fx": ("fx",),
     "boat": ("boat.dev", "boat"),
@@ -187,6 +205,11 @@ class Request:
     pattern_said: str | None = None
     harness: str | None = None
     model: str | None = None
+    models: list[str] = field(default_factory=list)
+    advisor: str | None = None
+    profile: str | None = None
+    budget: str | None = None
+    public_oss: bool = False
     tiers: list[dict] = field(default_factory=list)
     outcome: str | None = None
     taste: str | None = None
@@ -228,14 +251,27 @@ def _parse_num(s: str) -> int | None:
     return total if total > 0 else None
 
 
-def _extract_model(text: str, allow_tier_words: bool = False) -> str | None:
+def _extract_models(text: str, allow_tier_words: bool = False) -> list[str]:
+    """Return distinct model words in mention order."""
     if not text:
-        return None
+        return []
     words = TIER_MOD_MODELS if allow_tier_words else MODEL_WORDS
+    hits: list[tuple[int, str]] = []
     for w in words:
-        if _word_hit(text, w):
-            return w
-    return None
+        m = re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", text, re.I)
+        if m:
+            hits.append((m.start(), w))
+    hits.sort(key=lambda x: x[0])
+    out: list[str] = []
+    for _, w in hits:
+        if w not in out:
+            out.append(w)
+    return out
+
+
+def _extract_model(text: str, allow_tier_words: bool = False) -> str | None:
+    ms = _extract_models(text, allow_tier_words=allow_tier_words)
+    return ms[0] if ms else None
 
 
 def _role_from_noun(noun: str | None) -> str | None:
@@ -431,13 +467,35 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
             r.pattern_said, r.pattern = pick
             r.said.append(pick[0])
 
+    # Advisor, multi-model, budget, public OSS & profile extraction
+    # Parse advisor FIRST and strip "fable advisor" before model extraction so "opus with fable advisor"
+    # NEVER mistakes "fable" as a Fable-main request.
+    if RX_FABLE_ADVISOR.search(t):
+        r.advisor = "fable"
+        r.said.append("fable advisor")
+    t_no_advisor = RX_FABLE_ADVISOR.sub(" ", t)
+
+    bm = RX_BUDGET.search(t)
+    if bm:
+        r.budget = bm.group(0).strip()
+        r.said.append(r.budget)
+    r.public_oss = bool(RX_PUBLIC_OSS.search(t))
+    pm = RX_PROFILE_BOT.search(t)
+    if pm:
+        raw_p = pm.group(0).lower()
+        r.profile = "director" if "director" in raw_p else ("poteto" if "poteto" in raw_p else (pm.group(1) or "").lower() or None)
+
     # Model extraction (if not already pulled from the count phrase or multi-tier tree)
+    found_models = _extract_models(t_no_advisor, allow_tier_words=r.public_oss)
+    if r.model and r.model not in found_models:
+        found_models.insert(0, r.model)
+    r.models = found_models
     if r.tiers:
         tier_models = {tier["model"] for tier in r.tiers if tier.get("model")}
         if len(tier_models) == 1:
             r.model = next(iter(tier_models))
-    elif r.model is None:
-        r.model = _extract_model(t, allow_tier_words=False)
+    elif r.model is None and found_models:
+        r.model = found_models[0]
 
     # Harness extraction: explicit scale runtime ("on boat.dev", "using fx") > count-phrase model family > general scan
     rm = RX_EXPLICIT_RUNTIME.search(t)
@@ -452,7 +510,7 @@ def parse(text: str, agents: int | None = None, pattern: str | None = None, outc
             r.harness = next(iter(tier_harnesses))
     if r.harness is None:
         for h, words in HARNESS.items():
-            if any(_word_hit(t, w) for w in words):
+            if any(_word_hit(t_no_advisor, w) for w in words):
                 r.harness = h
                 break
 
@@ -493,7 +551,7 @@ TASTE_WEAK = {"ui", "ux", "design", "style", "visual", "render", "video", "film"
 GENERIC = {"then", "until", "lead", "split", "options", "star", "chain", "stages", "race", "market", "bid", "bidding",
            "peers", "sections", "each one", "divide", "recursive", "hierarchy", "just do it", "paired", "raid",
            "full cycle", "compete", "voting", "candidates", "variants", "critic", "evaluator", "keep going",
-           "orchestrator"}
+           "orchestrator", "panel", "debate"}
 
 
 def _taste(sc: _Scope, wants_pick: bool) -> str | None:

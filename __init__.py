@@ -34,7 +34,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from aodl_flow import contract as K  # noqa: E402
-from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim, workflows  # noqa: E402
+from aodl_flow import delegation, dispatch, feedback, numlock, patterns, surfaces, verbatim, workflows  # noqa: E402
 
 log = logging.getLogger(__name__)
 TOOLSET = "aodl"
@@ -76,14 +76,14 @@ _TIERS = {
 
 RUN_SCHEMA = {"name": "aodl_run", "description": (
     "Turn the user's request into an AODL contract and start it. Use whenever they ask for several agents, name a "
-    "pattern (swarm, best of N, dream loop, pipeline, supervisor, tier tree, craid, mesh, auction) or asks to iterate on "
-    "something visual. Validates with the AODL spec, dispatches to TV conductor lanes (short/visible work) or "
-    "kanban (durable builds, anything needing the user's yes/no), and puts the contract on the TV. Returns a "
-    "phone-sized summary: read it to him as-is."),
+    "pattern (swarm, council, cross_review, hill_climb, best of N, dream loop, pipeline, supervisor, tier tree, craid) "
+    "or ask to iterate on something visual. Validates with the AODL spec, emits wave-ordered delegate_task routes "
+    "(target='delegate', authoring scoped hard-lock grants for explicit ask-* models), or dispatches to TV conductor / "
+    "kanban. Returns a phone-sized summary + delegation_plan."),
     "parameters": {"type": "object", "additionalProperties": False, "required": ["text"], "properties": {
         "text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN, "outcome": _OUTCOME,
         "harness": _HARNESS, "tiers": _TIERS,
-        "target": {"type": "string", "enum": ["auto", "conductor", "kanban", "none"], "default": "auto"},
+        "target": {"type": "string", "enum": ["auto", "delegate", "conductor", "kanban", "none"], "default": "auto"},
     }}}
 PLAN_SCHEMA = {"name": "aodl_plan", "description": "Preview the AODL contract for a request without starting "
                "anything (use when the user says 'what would you do' / 'plan it').",
@@ -121,6 +121,9 @@ WORKFLOWS_SCHEMA = {"name": "aodl_workflows", "description": (
         "limit": {"type": "integer", "minimum": 1, "maximum": 60, "default": 10}}}}
 PATTERNS_SCHEMA = {"name": "aodl_patterns", "description": "The orchestration patterns, in plain words, with when "
                    "each helps and when it wastes effort.", "parameters": {"type": "object", "properties": {}}}
+ROUTES_SCHEMA = {"name": "aodl_routes", "description": "Named Hermes delegation routes, hard-locked ask-* routes, "
+                 "and model-route presets from home/policy/routing.json.",
+                 "parameters": {"type": "object", "properties": {}}}
 
 
 def _j(obj: Any) -> str:
@@ -129,11 +132,13 @@ def _j(obj: Any) -> str:
 
 def _brief(c: dict) -> dict:
     return {"id": c["id"], "revision": c.get("revision", 0), "status": c.get("status"), "pattern": c["pattern"],
-            "agents": c["agents"], "model": c.get("model"), "harness": c.get("harness"),
+            "agents": c["agents"], "model": c.get("model"), "models": c.get("models"), "advisor": c.get("advisor"),
+            "profile": c.get("profile"), "budget": c.get("budget"), "harness": c.get("harness"),
             "placement": c.get("placement"), "tree": c.get("tree"),
             "valid": c["valid"], "issues": c.get("issues", [])[:3],
             "say": K.summary(c), "lanes": [{"title": l["title"], "role": l["role"], "state": l.get("state")}
                                            for l in c["lanes"]],
+            "delegation_plan": c.get("delegation_plan"),
             "dispatch": {k: v for k, v in (c.get("dispatch") or {}).items() if k != "text"},
             "workflow": c.get("workflow"),
             "next_round": c.get("next_round")}
@@ -148,27 +153,29 @@ def register(ctx) -> None:
     def cfg(key: str):
         return ctx.get_config(key, default=DEFAULTS[key])
 
-    def go(c: dict, target: str) -> dict:
+    def go(c: dict, target: str, session_id: str = "") -> dict:
         out = {}
         if not c["valid"]:
             out["dispatched"] = False
             out["why"] = "AODL check failed; nothing started"
             return out
         t = dispatch.auto_target(c) if target == "auto" else target
-        if t == "conductor":
+        if t == "delegate":
+            out["dispatch"] = dispatch.to_delegate(c, session_id=session_id)
+        elif t == "conductor":
             out["dispatch"] = dispatch.to_conductor(c)
         elif t == "kanban":
             out["dispatch"] = dispatch.to_kanban(c, assignee=cfg("assignee") or _this_profile())
-        if cfg("auto_show") and t != "none":
+        if cfg("auto_show") and t not in ("none", "delegate"):
             out["tv"] = surfaces.show_tv(c, base=cfg("tv_base"))
         return out
 
-    def run(args: dict, **_kw) -> str:
+    def run(args: dict, **kw) -> str:
         try:
             c = K.build(args["text"], agents=args.get("agents"), pattern=args.get("pattern"),
                         outcome=args.get("outcome"), harness=args.get("harness"), tiers=args.get("tiers"),
                         aodl_root=cfg("aodl_root"), source="tool", workflows_path=cfg("workflows_path"))
-            extra = go(c, args.get("target") or "auto")
+            extra = go(c, args.get("target") or "auto", session_id=str(kw.get("session_id") or ""))
             return _j({**_brief(K.load(c["id"])), **extra})
         except Exception as e:  # noqa: BLE001
             log.exception("aodl_run")
@@ -230,6 +237,9 @@ def register(ctx) -> None:
                                  "runs_in_hermes": p.runnable, "runs_as": p.fallback or p.id, "spec": p.source}
                                 for p in patterns.PATTERNS.values()]})
 
+    def routes_fn(args: dict, **_kw) -> str:
+        return _j(delegation.load_route_catalog())
+
     def wfs(args: dict, **_kw) -> str:
         try:
             rows = workflows.search(args.get("query") or "", cfg("workflows_path"), int(args.get("limit") or 10))
@@ -278,6 +288,8 @@ def register(ctx) -> None:
                       description="Show a round's variants on TV + phone", emoji="🖼️")
     ctx.register_tool(name="aodl_patterns", toolset=TOOLSET, schema=PATTERNS_SCHEMA, handler=pats,
                       description="Orchestration patterns in plain words", emoji="📚")
+    ctx.register_tool(name="aodl_routes", toolset=TOOLSET, schema=ROUTES_SCHEMA, handler=routes_fn,
+                      description="Delegation routes, hard-locked ask-* routes, and presets", emoji="🔀")
     ctx.register_tool(name="aodl_workflows", toolset=TOOLSET, schema=WORKFLOWS_SCHEMA, handler=wfs,
                       description="Workflow dictionary: owner bot + pattern per job type", emoji="🗂️")
     def numlock_mode() -> str:

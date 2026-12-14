@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import contract as K
-from . import patterns
+from . import delegation, patterns
 
 COND = Path(os.environ.get("Z0LIVE_CONDUCTOR", str(Path.home() / ".local/share/z0live/conductor")))
 CAP_NORMAL = 6  # conductor.py CAP["normal"]; past this it needs "turbo" (12)
@@ -151,6 +151,32 @@ def to_kanban(c: dict, assignee: str = "default", dry: bool = False) -> dict:
         c["status"] = "dispatched"
         K.save(c)
         _log("dispatch.kanban", id=c["id"], cards=[x.get("card") for x in cards])
+    return r
+
+
+def to_delegate(c: dict, session_id: str = "") -> dict:
+    """Emit wave-ordered `delegate_task` execution payloads and write scoped hard-lock grants for any
+    explicit `ask-*` routes approved by this AODL contract."""
+    if not c.get("valid"):
+        raise ValueError("contract failed AODL validation: " + "; ".join(c.get("issues", [])))
+    dplan = c.get("delegation_plan") or delegation.compile_delegation_plan(c)
+    grant = delegation.write_route_grants(c, session_id=session_id)
+    r = {
+        "target": "delegate",
+        "t": time.time(),
+        "backend": dplan.get("backend", "ledger-router"),
+        "preset": dplan.get("preset", "default-quota"),
+        "waves": dplan.get("waves", []),
+        "grant": grant,
+    }
+    c["dispatch"] = r
+    c["status"] = "dispatched"
+    for ln in c.get("lanes") or []:
+        if ln.get("role") != "gate":
+            ln["state"] = "queued"
+    K.save(c)
+    _log("dispatch.delegate", id=c["id"], rev=c.get("revision", 0), waves=len(r["waves"]),
+         routes=(grant or {}).get("routes", []))
     return r
 
 

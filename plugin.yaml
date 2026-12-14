@@ -1,5 +1,5 @@
 name: aodl
-version: "0.1.0"
+version: "0.2.0"
 manifest_version: 1
 kind: standalone
 description: "Say what you want and how (\"best of 3\", \"swarm of 5\", \"dream loop it\"): get a validated AODL (hotl-0.2) contract, agents running as kanban cards or z0live conductor lanes, and a pick/annotate loop that remembers your taste. Uses kvnloo/aodl's own validator and Hermes dry-run compiler. Writes under ~/.local/state/aodl-flow; with z0live installed, also one line per dispatch to the z0live conductor inbox and now.json."
@@ -16,5 +16,5 @@ config_schema:
   auto_show: {type: bool, default: true, label: "Show on TV", description: "Push each new/updated contract to the TV when a z0live-tv server answers"}
   workflows_path: {type: str, default: "", label: "Workflow dictionary", description: "workflows.json to match requests against; empty = $AODL_WORKFLOWS, then ~/workspace/repos/home/map/workflows.json, then the copy bundled in data/"}
   numlock_mode: {type: str, default: "block", label: "Number lock mode", description: "block = refuse a write that changes a number the owner gave; warn = let it run and append 'Kevin said X; this writes Y' to the tool result"}
-provides_tools: ["aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates", "aodl_patterns", "aodl_workflows"]
+provides_tools: ["aodl_run", "aodl_plan", "aodl_status", "aodl_feedback", "aodl_candidates", "aodl_patterns", "aodl_routes", "aodl_workflows"]
 provides_hooks: ["pre_llm_call", "pre_tool_call", "transform_tool_result"]

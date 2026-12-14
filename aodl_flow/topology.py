@@ -10,11 +10,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-SILHOUETTE = {"solo": "paired", "critic_loop": "paired", "pipeline": "pipeline", "fanout": "cluster",
+SILHOUETTE = {"solo": "paired", "critic_loop": "paired", "cross_review": "paired", "pipeline": "pipeline",
+              "fanout": "cluster", "hill_climb": "cluster", "council": "council",
               "best_of_n": "parallel", "supervisor": "hierarchy", "tier_tree": "hierarchy",
               "dream_loop": "supervisor", "craid": "supervisor", "mesh": "cluster", "auction": "parallel"}
 # silhouette node 0 = the hub: which lane role sits there (None = the first lane)
-HUB_ROLE = {"supervisor": "gate", "hierarchy": "synth", "cluster": "synth"}
+HUB_ROLE = {"supervisor": "gate", "hierarchy": "synth", "cluster": "synth", "council": "synth"}
 
 
 def ir_map(aodl_root: str) -> dict:

@@ -36,7 +36,16 @@ MODEL_TO_HARNESS: dict[str, str] = {
     "codex": "codex",
     "gpt": "codex",
     "sol": "codex",
+    "astra": "codex",
+    "terra": "codex",
+    "luna": "codex",
+    "daybreak": "codex",
+    "neon": "hermes",
+    "gemini": "hermes",
+    "carbon": "hermes",
     "grok": "grok",
+    "groq": "fx",
+    "sr": "fx",
 }
 
 
@@ -545,6 +554,171 @@ def b_dream_loop(g: Graph, n: int, harness: str | None, taste: bool, model: str 
     return _with_placement(built, n, harness, model)
 
 
+def b_council(g: Graph, n: int, harness: str | None, taste: bool, model: str | None = None,
+              models: list[str] | None = None, advisor: str | None = None,
+              explicit_count: bool = False, max_agents: int = MAX_AGENTS, **_kw) -> Built:
+    """Heterogeneous cross-model council: distinct model seats analyze independently, cross-critique, and a chair
+    synthesizes quorum consensus + dissents before a verifier checks claims.
+
+    Never invents unasked `ask-*` seats: if the owner named 2+ models without a larger explicit count, uses
+    exactly those seats; any padded seats use quota-managed routes (`review`/`deep`/`research`).
+    """
+    check_agent_bounds(n, max_agents=max_agents)
+    named_models: list[str] = [m.lower() for m in (models or []) if isinstance(m, str) and m.strip()]
+    if not named_models and model:
+        named_models = [model.lower()]
+
+    if len(named_models) >= 2 and not explicit_count:
+        target_n = len(named_models)
+    else:
+        target_n = max(len(named_models), min(max(n, 2), max_agents))
+
+    # Build (model_or_none, fallback_route_or_none, explicit_ask) per seat
+    seat_specs: list[tuple[str | None, str | None, bool]] = [(m, None, True) for m in named_models[:target_n]]
+    pad_routes = ("review", "deep", "research", "build")
+    pad_idx = 0
+    while len(seat_specs) < target_n:
+        seat_specs.append((None, pad_routes[pad_idx % len(pad_routes)], False))
+        pad_idx += 1
+
+    g.node("intent", "task", "council question and shared context")
+    g.node("chair", "task", "chair: synthesize quorum verdict, disagreements, and action plan")
+    g.node("check", "verifier", "verify council citations and invariants")
+    lanes: list[dict] = []
+    seat_labels: list[str] = []
+    for i, (sm, fallback_route, is_explicit) in enumerate(seat_specs, 1):
+        seat_h = _effective_harness((MODEL_TO_HARNESS.get(sm) if sm else None) or harness, target_n)
+        seat_adv = advisor if (advisor and (sm in ("opus", "sonnet", "haiku") or sm is None)) else None
+        tags = _node_tags(model=sm, harness=seat_h, n=target_n, extra={"advisor": seat_adv} if seat_adv else None)
+        who = sm or fallback_route or "auto"
+        seat_labels.append(who)
+        sid = g.node(f"seat{i}", "executor", f"seat {i}: {who}" + (f" +{seat_adv} advisor" if seat_adv else ""), seat_h, tags=tags)
+        g.edge("dependency", "intent", sid)
+        g.edge("dependency", sid, "chair")
+        g.edge("critique", sid, "chair")
+        lane: dict = {
+            "node": sid,
+            "role": "candidate",
+            "title": f"council seat {i} ({who}" + (f" + {seat_adv} advisor" if seat_adv else "") + ")",
+            "explicit_ask": is_explicit,
+        }
+        if sm:
+            lane["model"] = sm
+        elif fallback_route:
+            lane["route"] = fallback_route
+        if seat_adv:
+            lane["advisor"] = seat_adv
+        lanes.append(lane)
+    g.edge("verification", "chair", "check", retries=1)
+    lanes.append({"node": "chair", "role": "synth", "title": "chair synthesis (quorum)"})
+    lanes.append({"node": "check", "role": "critic", "title": "verify council verdict", "route": "review"})
+    quorum = max(2, (target_n // 2) + 1) if target_n >= 2 else 1
+    built = Built(
+        static(["fanout", "reducer"], "quorum", quorum=quorum, reducer="chair"),
+        {"budgets": _budget(target_n + 2), "termination": {"on": "verifier.succeeded"}},
+        lanes,
+        [f"cross-model council ({', '.join(seat_labels)}); quorum={quorum}/{target_n}"],
+    )
+    return _with_placement(built, target_n, harness, model)
+
+
+def b_cross_review(g: Graph, n: int, harness: str | None, taste: bool, model: str | None = None,
+                   models: list[str] | None = None, advisor: str | None = None,
+                   max_agents: int = MAX_AGENTS, **_kw) -> Built:
+    """Maker + independent cross-model reviewer / second opinion / red-team audit.
+
+    With 1 reviewer: maker -> single cross-model verifier (`review`).
+    With N >= 2 reviewers: maker -> N parallel cross-model critic executors -> single unified verifier (`review`).
+    """
+    check_agent_bounds(n, max_agents=max_agents)
+    reviewers = max(1, min(n, 8))
+    rev_model = (models[0] if models else model)
+    g.node("intent", "task", "subject under review and invariants")
+    maker = g.node("maker", "executor", "prepare context / diff / artifact", _effective_harness(harness, 1))
+    g.edge("dependency", "intent", maker)
+    lanes: list[dict] = [{"node": maker, "role": "work", "title": "prepare subject", "route": "build"}]
+    if reviewers == 1:
+        g.node("review", "verifier", "cross-model review")
+        g.edge("critique", maker, "review")
+        g.edge("verification", maker, "review", retries=1)
+        rlane: dict = {"node": "review", "role": "critic", "title": "cross-model review"}
+        if rev_model:
+            rlane["model"] = rev_model
+            rlane["explicit_ask"] = True
+        else:
+            rlane["route"] = "review"
+        if advisor:
+            rlane["advisor"] = advisor
+        lanes.append(rlane)
+        pol = static(["sequence", "retry"], "all")
+    else:
+        g.node("review", "verifier", "unified cross-model verdict")
+        for i in range(1, reviewers + 1):
+            cid = f"critic{i}"
+            cm = (models[i - 1] if models and i - 1 < len(models) else rev_model)
+            ch = _effective_harness(MODEL_TO_HARNESS.get(cm) if cm else harness, reviewers)
+            g.node(cid, "executor", f"cross-model critic {i}", ch, tags=_node_tags(model=cm, harness=ch, n=reviewers))
+            g.edge("dependency", maker, cid)
+            g.edge("critique", cid, "review")
+            g.edge("verification", cid, "review", retries=1)
+            clane: dict = {"node": cid, "role": "critic", "title": f"cross-model critic {i} of {reviewers}"}
+            if cm:
+                clane["model"] = cm
+                clane["explicit_ask"] = True
+            else:
+                clane["route"] = "review"
+            if advisor:
+                clane["advisor"] = advisor
+            lanes.append(clane)
+        lanes.append({"node": "review", "role": "critic", "title": "unified cross-model verdict", "route": "review"})
+        pol = static(["sequence", "fanout", "retry"], "all")
+    built = Built(
+        pol,
+        {"budgets": _budget(reviewers + 1), "termination": {"on": "verifier.succeeded"}},
+        lanes,
+        ["independent cross-model reviewer (never rubber-stamps with the maker model)"],
+    )
+    return _with_placement(built, reviewers + 1, harness, model)
+
+
+def b_hill_climb(g: Graph, n: int, harness: str | None, taste: bool, model: str | None = None,
+                 advisor: str | None = None, profile: str | None = None,
+                 max_agents: int = MAX_AGENTS, **_kw) -> Built:
+    """Bounded iterative hill-climb / autoresearch / poteto loop: parallel hypothesis workers ->
+    objective benchmark reducer + verifier -> observation feedback into next round."""
+    check_agent_bounds(n, max_agents=max_agents)
+    workers = max(2, n)
+    eff_h = _effective_harness(harness, workers)
+    tags = _node_tags(model=model, harness=harness, n=workers)
+    g.node("intent", "task", "metric, baseline, and bounded hill-climb objective")
+    g.node("keep", "task", "keep/revert reducer: retain only measured improvements")
+    g.node("bench", "verifier", "objective benchmark & invariant verifier")
+    lanes: list[dict] = []
+    for i in range(1, workers + 1):
+        w = _work(g, i, eff_h, f"experiment {i}", tags=tags)
+        g.edge("dependency", "intent", w)
+        g.edge("dependency", w, "keep")
+        lane: dict = {"node": w, "role": "work", "title": f"experiment lane {i} of {workers}"}
+        if model:
+            lane["model"] = model
+        if advisor:
+            lane["advisor"] = advisor
+        if profile:
+            lane["profile"] = profile
+        lanes.append(lane)
+    g.edge("verification", "keep", "bench", retries=3)
+    g.edge("observation", "bench", "intent")  # feedback edge across rounds (observation, not dependency cycle)
+    lanes.append({"node": "keep", "role": "synth", "title": "keep/revert reducer", "route": "deep"})
+    lanes.append({"node": "bench", "role": "critic", "title": "benchmark & critique", "route": "review"})
+    built = Built(
+        static(["fanout", "reducer", "retry"], "reducer", reducer="keep"),
+        {"budgets": _budget(workers + 2, rounds=5), "termination": {"on": "verifier.succeeded"}},
+        lanes,
+        [f"bounded hill-climb ({workers} parallel experiment lanes, max 5 rounds; owner profile={profile or 'poteto'})"],
+    )
+    return _with_placement(built, workers, harness, model)
+
+
 PATTERNS: dict[str, Pattern] = {p.id: p for p in [
     Pattern("solo", "Solo + check", ("solo", "one agent", "single agent", "just do it", "1 agent", "paired",
                                      "pair programming", "maker checker"),
@@ -564,11 +738,30 @@ PATTERNS: dict[str, Pattern] = {p.id: p for p in [
             "Parts that share design decisions (agents contradict each other; merge pain).",
             4, b_fanout, "examples/valid/fanout-fanin.json; policies.fanIn reducer"),
     Pattern("best_of_n", "Best of N", ("best of", "candidates", "options", "variants", "race", "voting", "compete",
-                                       "bake-off", "bakeoff", "shootout", "council", "jury"),
+                                       "bake-off", "bakeoff", "shootout", "jury"),
             "Several agents attempt the same brief; a judge (or the user) keeps the best.",
             "Hard problems with a checkable answer, or when quality varies a lot run to run.",
             "Cheap deterministic tasks (N times the cost for the same answer).",
             3, b_best_of_n, "examples/valid/market.json minus payment; fanIn any + verifier"),
+    Pattern("council", "Cross-model council", ("council", "socratic", "seminar", "debate", "roundtable", "panel",
+                                               "meta council"),
+            "Distinct model seats (e.g. Astra + Opus+Fable-advisor + Neon) deliberate and a chair synthesizes quorum consensus.",
+            "Meta-level strategy, architecture decisions, high-stakes tradeoff analysis.",
+            "Simple mechanical tasks where one cheap model is already deterministic.",
+            3, b_council, "encodings/ir-map.json council; examples/valid/delegation-council.json"),
+    Pattern("cross_review", "Cross-model review / red-team", ("second opinion", "code review", "cross-model review",
+                                                              "cross review", "red team", "red-team", "adversarial",
+                                                              "devil's advocate", "sanity check", "sealed audit"),
+            "An independent cross-model reviewer critiques and checks the work instead of self-grading.",
+            "Before merging PRs, challenging assumptions, catching blind spots or regressions.",
+            "Trivial formatting edits with an automated linter.",
+            1, b_cross_review, "profiles/hermes.md cross-model verifier"),
+    Pattern("hill_climb", "Hill-climb / autoresearch", ("hill climb", "hillclimb", "hill-climb", "autoresearch",
+                                                        "poteto mode", "map-elites", "gepa", "abab"),
+            "Bounded parallel experiment lanes feed an objective benchmark verifier; only measured improvements survive.",
+            "Performance optimization, eval score climbing, prompt/skill evolution, overnight runs.",
+            "Taste-only work (use dream loop) or one-shot bug fixes.",
+            3, b_hill_climb, "examples/valid/fanout-fanin.json + observation feedback"),
     Pattern("critic_loop", "Maker-critic loop", ("loop", "iterate", "refine", "polish", "until", "critic",
                                                  "review loop", "evaluator", "keep going"),
             "One agent makes, a critic says what is wrong, repeat a bounded number of rounds.",
