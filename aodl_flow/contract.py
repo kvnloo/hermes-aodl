@@ -164,7 +164,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
     built = pat.build(
         g, n, req.harness, decision["taste"],
         tiers=req.tiers or None, model=req.model, models=req.models or None,
-        advisor=req.advisor, profile=req.profile,
+        advisor=req.advisor, profile=req.profile, explicit_count=(req.agents is not None),
         max_agents=max_agents, max_leaves=max_agents, max_depth=max_depth,
     )
     _gate_tail(g, decision)

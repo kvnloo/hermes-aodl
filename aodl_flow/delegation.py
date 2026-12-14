@@ -195,11 +195,11 @@ def build_delegation_policy(
                 explicit_ok = True
             elif rname == "ask-fable" and "fable" in explicit_models and req_advisor != "fable":
                 explicit_ok = True
-            elif rname == "ask-astra" and ("astra" in explicit_models or pid == "council"):
+            elif rname == "ask-astra" and "astra" in explicit_models:
                 explicit_ok = True
-            elif rname == "ask-neon" and ({"neon", "gemini", "carbon"} & explicit_models or pid == "council"):
+            elif rname == "ask-neon" and bool({"neon", "gemini", "carbon"} & explicit_models):
                 explicit_ok = True
-            elif rname == "ask-opus" and ("opus" in explicit_models or pid == "council"):
+            elif rname == "ask-opus" and "opus" in explicit_models:
                 explicit_ok = True
             elif rname == "ask-daybreak" and "daybreak" in explicit_models:
                 explicit_ok = True

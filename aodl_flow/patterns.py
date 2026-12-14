@@ -556,46 +556,56 @@ def b_dream_loop(g: Graph, n: int, harness: str | None, taste: bool, model: str 
 
 def b_council(g: Graph, n: int, harness: str | None, taste: bool, model: str | None = None,
               models: list[str] | None = None, advisor: str | None = None,
-              max_agents: int = MAX_AGENTS, **_kw) -> Built:
+              explicit_count: bool = False, max_agents: int = MAX_AGENTS, **_kw) -> Built:
     """Heterogeneous cross-model council: distinct model seats analyze independently, cross-critique, and a chair
-    synthesizes quorum consensus + dissents before a verifier checks claims."""
+    synthesizes quorum consensus + dissents before a verifier checks claims.
+
+    Never invents unasked `ask-*` seats: if the owner named 2+ models without a larger explicit count, uses
+    exactly those seats; any padded seats use quota-managed routes (`review`/`deep`/`research`).
+    """
     check_agent_bounds(n, max_agents=max_agents)
-    seat_models: list[str] = [m.lower() for m in (models or []) if isinstance(m, str) and m.strip()]
-    if not seat_models:
-        if model:
-            seat_models = [model.lower()]
-        else:
-            seat_models = ["astra", "opus", "neon"]
-    target_n = max(len(seat_models), min(max(n, 2), max_agents))
-    if len(seat_models) < target_n:
-        defaults = ("astra", "opus", "neon", "sonnet", "sol")
-        idx = 0
-        while len(seat_models) < target_n:
-            cand = defaults[idx % len(defaults)]
-            if cand not in seat_models or idx >= len(defaults):
-                seat_models.append(cand)
-            idx += 1
-    seat_models = seat_models[:target_n]
+    named_models: list[str] = [m.lower() for m in (models or []) if isinstance(m, str) and m.strip()]
+    if not named_models and model:
+        named_models = [model.lower()]
+
+    if len(named_models) >= 2 and not explicit_count:
+        target_n = len(named_models)
+    else:
+        target_n = max(len(named_models), min(max(n, 2), max_agents))
+
+    # Build (model_or_none, fallback_route_or_none, explicit_ask) per seat
+    seat_specs: list[tuple[str | None, str | None, bool]] = [(m, None, True) for m in named_models[:target_n]]
+    pad_routes = ("review", "deep", "research", "build")
+    pad_idx = 0
+    while len(seat_specs) < target_n:
+        seat_specs.append((None, pad_routes[pad_idx % len(pad_routes)], False))
+        pad_idx += 1
 
     g.node("intent", "task", "council question and shared context")
     g.node("chair", "task", "chair: synthesize quorum verdict, disagreements, and action plan")
     g.node("check", "verifier", "verify council citations and invariants")
     lanes: list[dict] = []
-    for i, sm in enumerate(seat_models, 1):
-        seat_h = _effective_harness(MODEL_TO_HARNESS.get(sm) or harness, target_n)
-        seat_adv = advisor if (advisor and sm in ("opus", "sonnet", "haiku")) else None
+    seat_labels: list[str] = []
+    for i, (sm, fallback_route, is_explicit) in enumerate(seat_specs, 1):
+        seat_h = _effective_harness((MODEL_TO_HARNESS.get(sm) if sm else None) or harness, target_n)
+        seat_adv = advisor if (advisor and (sm in ("opus", "sonnet", "haiku") or sm is None)) else None
         tags = _node_tags(model=sm, harness=seat_h, n=target_n, extra={"advisor": seat_adv} if seat_adv else None)
-        sid = g.node(f"seat{i}", "executor", f"seat {i}: {sm}" + (f" +{seat_adv} advisor" if seat_adv else ""), seat_h, tags=tags)
+        who = sm or fallback_route or "auto"
+        seat_labels.append(who)
+        sid = g.node(f"seat{i}", "executor", f"seat {i}: {who}" + (f" +{seat_adv} advisor" if seat_adv else ""), seat_h, tags=tags)
         g.edge("dependency", "intent", sid)
         g.edge("dependency", sid, "chair")
         g.edge("critique", sid, "chair")
         lane: dict = {
             "node": sid,
             "role": "candidate",
-            "title": f"council seat {i} ({sm}" + (f" + {seat_adv} advisor" if seat_adv else "") + ")",
-            "model": sm,
-            "explicit_ask": True,
+            "title": f"council seat {i} ({who}" + (f" + {seat_adv} advisor" if seat_adv else "") + ")",
+            "explicit_ask": is_explicit,
         }
+        if sm:
+            lane["model"] = sm
+        elif fallback_route:
+            lane["route"] = fallback_route
         if seat_adv:
             lane["advisor"] = seat_adv
         lanes.append(lane)
@@ -607,7 +617,7 @@ def b_council(g: Graph, n: int, harness: str | None, taste: bool, model: str | N
         static(["fanout", "reducer"], "quorum", quorum=quorum, reducer="chair"),
         {"budgets": _budget(target_n + 2), "termination": {"on": "verifier.succeeded"}},
         lanes,
-        [f"cross-model council ({', '.join(seat_models)}); quorum={quorum}/{target_n}"],
+        [f"cross-model council ({', '.join(seat_labels)}); quorum={quorum}/{target_n}"],
     )
     return _with_placement(built, target_n, harness, model)
 

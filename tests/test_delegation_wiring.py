@@ -59,6 +59,7 @@ class DelegationWiringTests(unittest.TestCase):
         self.assertIn("ask-astra", seat_routes)
         self.assertIn("ask-opus", seat_routes)
         self.assertNotIn("ask-fable", seat_routes)
+        self.assertNotIn("ask-neon", seat_routes)  # regression: never invent unasked ask-neon seat!
         # Verify opus seat carries advisor="fable"
         opus_bindings = [b for b in routes.values() if b["route"] == "ask-opus"]
         self.assertTrue(any(b.get("advisor") == "fable" for b in opus_bindings))
