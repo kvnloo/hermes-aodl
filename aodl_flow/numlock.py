@@ -17,11 +17,14 @@ in new_string count. Owner rule (11-28): never cap below his number "for safety"
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any
 
 from . import verbatim
+
+log = logging.getLogger(__name__)
 
 TOOLS = ("patch", "write_file", "terminal", "kanban_create", "kanban_comment", "delegate_task")
 
@@ -272,16 +275,20 @@ def conflicts(owner_msgs: list[str], outgoing: str, prior: str = "") -> list[tup
     return bad
 
 
-MODES = ("block", "warn")
-# block since f1149f9's re-score on the frozen T0 set (instruction-evolution RESCORE.md): G2 0 caught, 0 false blocks,
-# score 0 (was -3). Card t_6efb1777's rule: block only at score >= 0 with 0 false blocks. Set warn to go back.
-DEFAULT_MODE = "block"
+MODES = ("off", "warn", "block")
+# off: replayed over a larger history than the set the rules were tuned on, most of what it flagged was not a changed
+# number. A check that is usually wrong must not stop unrelated work unless the owner asks for it.
+DEFAULT_MODE = "off"
 
 
 def mode_of(value: Any) -> str:
-    """numlock_mode from config: block | warn; anything else is the default."""
+    """numlock_mode from config: off | warn | block. Anything else is the default, and is logged."""
     v = str(value or "").strip().lower()
-    return v if v in MODES else DEFAULT_MODE
+    if v in MODES:
+        return v
+    if v:
+        log.warning("aodl: numlock_mode %r is not one of %s; using %s", value, ", ".join(MODES), DEFAULT_MODE)
+    return DEFAULT_MODE
 
 
 def _find(tool_name: str, args: Any, session_id: str) -> list[tuple[Q, Q]]:

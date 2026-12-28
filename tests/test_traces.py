@@ -7,11 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-AODL = Path(os.environ.get("AODL_ROOT") or Path.home() / "aodl")
-if not (AODL / "aodl_contract" / "run_record.py").exists():
-    print(f"SKIP: {AODL} has no run_record contract yet")
-    sys.exit(0)
-sys.path.insert(0, str(AODL))
+sys.path.insert(0, os.environ.get("AODL_ROOT") or str(ROOT / "aodl_flow" / "_spec"))
 
 from aodl_contract import validate_run_record  # noqa: E402
 from aodl_flow import traces  # noqa: E402

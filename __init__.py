@@ -5,16 +5,14 @@ Tools
   aodl_run       phrase (+ optional agents / pattern / outcome) -> validated contract -> conductor lanes or kanban
                  cards -> TV view. One call from the user's words to running work.
   aodl_plan      same, but stops at the contract (preview, no dispatch)
-  aodl_status    newest contracts with live lane state (syncs with the conductor)
+  aodl_status    what is running, stuck, never started or waiting, over every harness; then the newest contracts here
   aodl_feedback  the user's pick / annotation ("B but warmer", "ship it") -> next round, taste memory
   aodl_candidates  attach rendered variants (images) to a round -> TV grid + phone review payloads
-  aodl_patterns  the pattern catalog in plain words
-Hooks
-  pre_tool_call  number lock: a patch/write_file/terminal/kanban_create/kanban_comment/delegate_task that sets a
-                 different number than the owner said for the same thing is blocked ("Kevin said 100%; this writes
-                 99%"); hand-offs carry his exact words
-  pre_llm_call   remembers the owner's exact words for the number lock; injects nothing (0 bytes on every turn, no
-                 [aodl] block). Pull-based: the tools' own descriptions are how the agent finds aodl_run / aodl_feedback
+  aodl_patterns  the patterns, when each fits or fails, and what past runs measured
+The guide and the status view are kvnloo/aodl's own code (aodl_flow/_spec), the same any other harness runs.
+Hooks (none by default; nothing is ever injected into a turn)
+  numlock_mode   warn or block: compare the numbers in a write with the ones the owner said for the same thing
+  carry_words    hand-offs carry the owner's exact words
 Command
   /aodl <phrase>   run it;  /aodl  (bare) = status
 """
@@ -39,14 +37,17 @@ from aodl_flow import dispatch, feedback, numlock, patterns, surfaces, verbatim,
 log = logging.getLogger(__name__)
 TOOLSET = "aodl"
 DEFAULTS = {"aodl_root": "", "assignee": "", "tv_base": surfaces.TV_BASE, "auto_show": True,
-            "numlock_mode": numlock.DEFAULT_MODE, "workflows_path": ""}
+            "numlock_mode": numlock.DEFAULT_MODE, "carry_words": False, "workflows_path": ""}
 
 
 def _this_profile() -> str:
     """The Hermes profile running this plugin ($HERMES_HOME=.../profiles/<name>), else 'default'."""
     home = Path(os.environ.get("HERMES_HOME", "")).expanduser()
     return home.name if home.parent.name == "profiles" else "default"
+
+
 PATTERN_IDS = sorted(patterns.PATTERNS)
+AODL_COMMAND = str(K.BUNDLED_SPEC / "skills" / "aodl" / "aodl")
 
 _PHRASE = {"type": "string", "description": "The user's words, verbatim (voice transcript or chat). Do not rewrite."}
 _AGENTS = {"type": "integer", "minimum": 1, "maximum": patterns.MAX_AGENTS,
@@ -90,8 +91,8 @@ PLAN_SCHEMA = {"name": "aodl_plan", "description": "Preview the AODL contract fo
                "parameters": {"type": "object", "additionalProperties": False, "required": ["text"],
                               "properties": {"text": _PHRASE, "agents": _AGENTS, "pattern": _PATTERN,
                                              "outcome": _OUTCOME, "harness": _HARNESS, "tiers": _TIERS}}}
-STATUS_SCHEMA = {"name": "aodl_status", "description": "Newest AODL contracts with live lane state and what each "
-                 "is waiting on (often the user's pick). Read only.",
+STATUS_SCHEMA = {"name": "aodl_status", "description": "What is running, plateaued, stuck, never started or waiting "
+                 "on a person across all AODL plans, why, and the next move. Report the lines as they are.",
                  "parameters": {"type": "object", "additionalProperties": False, "properties": {
                      "id": {"type": "string", "description": "one contract id; omit for the newest few"},
                      "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5}}}}
@@ -119,8 +120,11 @@ WORKFLOWS_SCHEMA = {"name": "aodl_workflows", "description": (
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
         "query": {"type": "string", "description": "the user's words or a job type; omit for all"},
         "limit": {"type": "integer", "minimum": 1, "maximum": 60, "default": 10}}}}
-PATTERNS_SCHEMA = {"name": "aodl_patterns", "description": "The orchestration patterns, in plain words, with when "
-                   "each helps and when it wastes effort.", "parameters": {"type": "object", "properties": {}}}
+PATTERNS_SCHEMA = {"name": "aodl_patterns", "description": "Read before choosing how to run a hard or open-ended "
+                   "problem: every orchestration method, when it fits and fails, how many agents, what to do when "
+                   "attempts stop improving, and what past runs here measured.",
+                   "parameters": {"type": "object", "properties": {
+                       "method": {"type": "string", "description": "only this method, with every past result"}}}}
 
 
 def _j(obj: Any) -> str:
@@ -159,6 +163,9 @@ def register(ctx) -> None:
             out["dispatch"] = dispatch.to_conductor(c)
         elif t == "kanban":
             out["dispatch"] = dispatch.to_kanban(c, assignee=cfg("assignee") or _this_profile())
+        if (out.get("dispatch") or {}).get("conductor_running") is False:
+            out["warning"] = ("the conductor has logged nothing for 6 hours, so this may never start; "
+                              "check aodl_status, or run it with target kanban")
         if cfg("auto_show") and t != "none":
             out["tv"] = surfaces.show_tv(c, base=cfg("tv_base"))
         return out
@@ -185,8 +192,15 @@ def register(ctx) -> None:
 
     def status(args: dict, **_kw) -> str:
         try:
-            cs = [K.load(args["id"])] if args.get("id") else K.latest(int(args.get("limit") or 5))
-            return _j({"contracts": [_brief(dispatch.sync(c)) for c in cs]})
+            tool = K.shared(cfg("aodl_root"))
+            if args.get("id"):
+                c = tool.P.load(args["id"])
+                name, why, move = tool.P.state(c)
+                return _j({"now": {"state": name, "why": why, "next": move},
+                           "contracts": [_brief(dispatch.sync(c)) if "say" in c else c]})
+            text, code = tool.status_text()
+            return _j({"needs_attention": bool(code), "now": text, "command": AODL_COMMAND,
+                       "contracts": [_brief(dispatch.sync(c)) for c in K.latest(int(args.get("limit") or 5))]})
         except Exception as e:  # noqa: BLE001
             return _j({"error": f"{type(e).__name__}: {e}"})
 
@@ -225,23 +239,25 @@ def register(ctx) -> None:
             return _j({"error": f"{type(e).__name__}: {e}"})
 
     def pats(args: dict, **_kw) -> str:
-        return _j({"patterns": [{"id": p.id, "name": p.name, "say": list(p.aliases[:4]), "what": p.plain,
-                                 "helps": p.when, "wastes": p.avoid, "default_agents": p.default_n,
-                                 "runs_in_hermes": p.runnable, "runs_as": p.fallback or p.id, "spec": p.source}
-                                for p in patterns.PATTERNS.values()]})
+        try:
+            guide, _ = K.shared(cfg("aodl_root")).guide_text(args.get("method"))
+            return _j({"guide": guide, "command": AODL_COMMAND,
+                       "patterns": [{"id": p.id, "say": list(p.aliases[:4]), "default_agents": p.default_n,
+                                     "runs_in_hermes": p.runnable, "runs_as": p.fallback or p.id}
+                                    for p in patterns.PATTERNS.values()]})
+        except Exception as e:  # noqa: BLE001
+            return _j({"error": f"{type(e).__name__}: {e}"})
 
     def wfs(args: dict, **_kw) -> str:
         try:
             rows = workflows.search(args.get("query") or "", cfg("workflows_path"), int(args.get("limit") or 10))
             best = workflows.match(args["query"], cfg("workflows_path")) if args.get("query") else None
-            return _j({"match": workflows.brief(best), "workflows": rows,
-                       "source": "kvnloo/home map/workflows.json (bundled copy when the home checkout is absent)"})
+            return _j({"match": workflows.brief(best), "workflows": rows})
         except Exception as e:  # noqa: BLE001
             return _j({"error": f"{type(e).__name__}: {e}"})
 
     def remember(session_id: str = "", user_message: Any = None, **_kw):
-        """Record the owner's exact words for the number lock. Returns None on every turn: 0 bytes injected.
-        Pull-based: the agent finds aodl_run / aodl_feedback / aodl_patterns through their tool descriptions."""
+        """Record the owner's exact words for the number lock and the carry. Returns None: 0 bytes injected."""
         try:
             verbatim.remember(session_id, user_message)
         except Exception:  # noqa: BLE001 - remembering must never break a turn
@@ -250,20 +266,22 @@ def register(ctx) -> None:
 
     def command(raw_args: str = "", invocation: Any = None) -> str:
         raw = (raw_args or "").strip()
-        if not raw or raw in ("status", "ls"):
-            cs = K.latest(5)
-            return "\n\n".join(K.summary(dispatch.sync(c)) + f"\n  id {c['id']} · {c.get('status')}" for c in cs) \
-                or "No AODL contracts yet. Try: /aodl best of 3 on the TV home view, I wanna pick"
         try:
+            if not raw or raw in ("status", "ls"):
+                return K.shared(cfg("aodl_root")).status_text()[0]
             if raw.startswith("plan "):
                 c = K.build(raw[5:], aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
                 return K.summary(c) + f"\n  id {c['id']} (not started; /aodl {raw[5:]} to run)"
             c = K.build(raw, aodl_root=cfg("aodl_root"), source="command", workflows_path=cfg("workflows_path"))
+            extra = go(c, "auto")
         except patterns.BoundsError as e:
             return f"AODL refused: {e}"
-        extra = go(c, "auto")
+        except Exception as e:  # noqa: BLE001
+            log.exception("/aodl")
+            return f"AODL failed, nothing more was started: {type(e).__name__}: {e}"
         tv = extra.get("tv") or {}
         return (K.summary(c) + f"\n  id {c['id']} · sent to {(extra.get('dispatch') or {}).get('target', 'nowhere')}"
+                + (f"\n  WARNING: {extra['warning']}" if extra.get("warning") else "")
                 + ("" if tv.get("shown") else f"\n  TV: {tv.get('why', 'not shown')}"))
 
     ctx.register_tool(name="aodl_run", toolset=TOOLSET, schema=RUN_SCHEMA, handler=run, check_fn=_not_worker,
@@ -280,8 +298,7 @@ def register(ctx) -> None:
                       description="Orchestration patterns in plain words", emoji="📚")
     ctx.register_tool(name="aodl_workflows", toolset=TOOLSET, schema=WORKFLOWS_SCHEMA, handler=wfs,
                       description="Workflow dictionary: owner bot + pattern per job type", emoji="🗂️")
-    def numlock_mode() -> str:
-        return numlock.mode_of(cfg("numlock_mode"))
+    lock, carry_words = numlock.mode_of(cfg("numlock_mode")), cfg("carry_words")
 
     def carry(tool_name: str = "", args: Any = None, session_id: str = "", **_kw):
         """Number lock first (numlock.py: in block mode, refuses a write that changes the owner's number), then
@@ -289,12 +306,14 @@ def register(ctx) -> None:
         In warn mode the lock acts in numlock_warn (transform_tool_result) instead."""
         a = args if isinstance(args, dict) else {}
         try:
-            d = numlock.check(tool_name, a, session_id, mode=numlock_mode())
+            d = numlock.check(tool_name, a, session_id, mode=lock)
             if d:
                 log.info("aodl number lock blocked %s: %s", tool_name, d["message"][:160])
                 return d
         except Exception:  # noqa: BLE001 - a broken check must not break the tool call
             log.warning("aodl number lock failed", exc_info=True)
+        if not carry_words:
+            return None
         try:
             return verbatim.directive(tool_name, a, session_id)
         except Exception:  # noqa: BLE001
@@ -303,7 +322,7 @@ def register(ctx) -> None:
 
     def numlock_warn(tool_name: str = "", args: Any = None, result: Any = None, session_id: str = "", **_kw):
         """warn mode: the write ran; append "Kevin said X; this writes Y" to its result (None = unchanged)."""
-        if numlock_mode() != "warn" or not isinstance(result, str):
+        if not isinstance(result, str):
             return None
         try:
             w = numlock.warning(tool_name, args if isinstance(args, dict) else {}, session_id)
@@ -315,9 +334,12 @@ def register(ctx) -> None:
         log.info("aodl number lock warned %s: %s", tool_name, w[:160])
         return result + "\n\n" + w
 
-    ctx.register_hook("pre_llm_call", remember)
-    ctx.register_hook("pre_tool_call", carry)
-    ctx.register_hook("transform_tool_result", numlock_warn)
+    if lock != "off" or carry_words:
+        ctx.register_hook("pre_llm_call", remember)
+    if lock == "block" or carry_words:
+        ctx.register_hook("pre_tool_call", carry)
+    if lock == "warn":
+        ctx.register_hook("transform_tool_result", numlock_warn)
     ctx.register_command("aodl", handler=command,
                          description="Run a request as an AODL contract ('best of 3 on X', 'swarm of 5 on Y', "
                                      "'dream loop Z'); bare = status; 'plan …' = preview",

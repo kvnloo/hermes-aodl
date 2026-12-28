@@ -37,21 +37,24 @@ Every contract is checked against AODL's join table (`encodings/ir-map.json`): i
 ## Install
 
 ```bash
-git clone https://github.com/kvnloo/aodl ~/aodl            # the spec: validator + Hermes compiler
 git clone https://github.com/kvnloo/hermes-aodl ~/.hermes/plugins/aodl
 hermes plugins enable aodl
 ```
 
-The AODL checkout is found via `plugins.entries.aodl.aodl_root`, `$AODL_ROOT`, or one of `~/aodl`,
-`~/src/aodl`, `~/code/aodl`, `~/workspace/repos/aodl`, `~/workspace/aodl`.
+Nothing else is needed: the AODL spec, methods guide and status view ship in `aodl_flow/_spec`. To use a checkout of
+kvnloo/aodl instead, set `plugins.entries.aodl.settings.aodl_root` or `$AODL_ROOT`; a wrong path is an error.
+
+You may not need this plugin. The `aodl` skill in kvnloo/aodl gives any harness, Hermes included, the guide, plans,
+records and status. The plugin adds starting kanban cards from a phrase, and picking between rendered variants.
 
 ## Use
 
 - `/aodl best of 3 on the readme intro`: run it; `/aodl plan ...`: preview only; `/aodl`: status.
 - Tools for the agent: `aodl_run`, `aodl_plan`, `aodl_status`, `aodl_feedback`, `aodl_candidates`,
-  `aodl_patterns`.
-- The `pre_llm_call` hook only remembers the owner's exact words for the number lock; it injects 0 bytes on every turn (no `[aodl]` hint). The agent reaches aodl through the tool descriptions.
-  It only adds context to the user message, never the system prompt.
+  `aodl_patterns`, `aodl_workflows`.
+- Status covers plans from every harness on this machine and names what never started, went silent, plateaued or
+  waits on a person.
+- No hook runs by default and nothing is added to a turn. The agent finds AODL through the tool descriptions.
 
 ## Compare patterns on real runs
 
@@ -70,12 +73,15 @@ candidate pick control) are written next to each contract.
 
 ## Configuration
 
-| Key (`plugins.entries.aodl`) | Default | Meaning |
+| Key (`plugins.entries.aodl.settings`) | Default | Meaning |
 |---|---|---|
-| `aodl_root` | auto | kvnloo/aodl checkout |
+| `aodl_root` | bundled copy | kvnloo/aodl checkout to use instead |
 | `assignee` | the running profile | profile that works kanban cards |
 | `tv_base` | `http://127.0.0.1:8793` | optional z0live-tv server |
 | `auto_show` | `true` | push contracts to the TV when it answers |
+| `workflows_path` | bundled copy | another workflow dictionary |
+| `numlock_mode` | `off` | `warn` notes, and `block` refuses, a write that changes a number the owner gave. Often wrong: try `warn` first |
+| `carry_words` | `false` | add the owner's exact words to new cards, card comments and delegated tasks |
 
 State lives in `~/.local/state/aodl-flow/` (override with `$AODL_FLOW_HOME`): contracts, `events.jsonl`,
 `taste.jsonl`, dream rounds and phone payloads. Put a `say-policy.json` there to override the bundled
@@ -86,9 +92,15 @@ More: [docs/GUIDE.md](docs/GUIDE.md).
 ## Tests
 
 ```bash
-AODL_ROOT=~/aodl python3 tests/test_core.py
-AODL_ROOT=~/aodl python3 tests/test_plugin.py
+for t in core plugin plugin_leak traces workflows unclamp_and_trees verbatim replay_1128 replay_1129; do python3 -B tests/test_$t.py || break; done
+AODL_ROOT=~/aodl python3 -B tests/test_bundled_spec.py   # also fails when the bundled copy differs from the checkout
 hermes plugins validate .
+```
+
+To refresh the bundled copy after a change in kvnloo/aodl:
+
+```bash
+(cd aodl_flow/_spec && find . -type f ! -name '*.pyc') | while read -r f; do cp -p ~/aodl/"$f" aodl_flow/_spec/"$f"; done
 ```
 
 For the Kanban integration test, use Python from an already prepared Hermes
@@ -97,7 +109,7 @@ state in disposable scratch. If provisioning an environment, keep `UV_CACHE_DIR`
 in a persistent cache outside test scratch.
 
 ```bash
-AODL_ROOT=~/aodl HERMES_AGENT_ROOT=~/hermes-agent \
+HERMES_AGENT_ROOT=~/hermes-agent \
   /path/to/hermes-venv/bin/python -B tests/test_kanban_gate_leak.py
 ```
 
