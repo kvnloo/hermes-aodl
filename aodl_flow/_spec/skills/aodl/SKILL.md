@@ -34,4 +34,10 @@ Skip all of this for a task one agent will clearly finish in one go.
 
 `aodl status` puts what needs attention first: never started, dead worker, silent, plateaued, stuck, waiting on a person.
 Each line says why and what to do next. Exit code 3 means something needs attention, 2 a bad request, 1 an invalid document.
-Report those lines as they are. Do not call a plan done until its check passed and it is closed.
+Do not call a plan done until its check passed and it is closed.
+
+## Talking to people
+
+Speak normally, in the user's language and preferred style. Say what happened, what it means and what you need from them.
+Method names, plan ids and terms from this file (plateau, bottleneck, observability, arm) stay in the plan, unless the user
+uses them or asks for them. Pass on every problem `aodl status` shows, in everyday words.
