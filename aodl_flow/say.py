@@ -41,14 +41,14 @@ def load() -> dict:
     merged = dict(_DEFAULT)
     for f in (POLICY_FILE, OVERRIDE_FILE):
         try:
-            merged.update({k: v for k, v in json.loads(f.read_text()).items() if v})
+            merged.update({k: v for k, v in json.loads(f.read_text()).items() if v is not None})
         except (OSError, ValueError):
             pass
     return merged
 
 
 def decide(text: str, taste: str | None, wants_pick: bool, hands_off: bool, policy: dict | None = None) -> dict:
-    p = policy or load()
+    p = load() if policy is None else policy
     gates = []
     for g in p.get("always_ask", []):
         rx = g.get("rx")
@@ -59,7 +59,7 @@ def decide(text: str, taste: str | None, wants_pick: bool, hands_off: bool, poli
     if gates:
         why.append("irreversible/always-ask: " + ", ".join(gates) + " -> one batched yes/no before that step")
     if taste_on:
-        why.append(f"taste ({taste or 'you asked to pick'}) -> you pick among <= {p.get('max_variants', 4)} "
+        why.append(f"taste ({taste or 'you asked to pick'}) -> you pick among <= {p.get('max_variants', 3)} "
                    "rendered variants on TV/phone, or annotate by voice")
     if hands_off and taste:
         why.append("you said you'd leave it to me -> I pick, you see the result")

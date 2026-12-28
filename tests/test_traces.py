@@ -127,6 +127,63 @@ def test_edgebench():
     checked(traces.from_edgebench(put("r3.json", json.dumps(rep)), "ref"))
 
 
+
+
+def test_arena_malformed_and_reordered_args():
+    for bad in ("FrontierSolo[solver]", "FrontierSolo[v=2]", "BottomUpP1Cascade[v=2]", "FrontierSolo[solver=]"):
+        try:
+            list(traces.from_arena(put("bad_a.jsonl", arena(bad)), "ref"))
+        except traces.UnknownPattern:
+            pass
+        else:
+            raise AssertionError(f"accepted malformed arena policy: {bad}")
+    (r,) = checked(traces.from_arena(put("reord.jsonl", arena("FrontierSolo[v=2,solver=big]", frontier_tokens=7)), "ref"))
+    assert r["pattern"] == {"id": "solo-v2", "agents": 1, "teams": 1, "coordination": "none"}
+    assert r["models"] == ["big"] and r["cost"]["tokens"] == 7
+    for field, val in (("total_usd", -0.5), ("total_wall_ms", -10.0)):
+        try:
+            list(traces.from_arena(put("neg.jsonl", arena("FrontierSolo[solver=big]", **{field: val})), "ref"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted negative {field}")
+
+
+def test_edgebench_direction_case_insensitive():
+    rep = {"task_id": "vliw", "submission_id": "s-ci", "score": 12.0, "valid": True, "summary": "Latency: Lower is better"}
+    (r,) = checked(traces.from_edgebench(put("r-ci.json", json.dumps(rep)), "ref", models=["m"]))
+    assert r["outcome"]["direction"] == "minimize"
+    rep2 = {"task_id": "vliw", "submission_id": "s-ci2", "score": 99.0, "valid": True, "summary": "HIGHER IS BETTER"}
+    (r2,) = checked(traces.from_edgebench(put("r-ci2.json", json.dumps(rep2)), "ref", models=["m"]))
+    assert r2["outcome"]["direction"] == "maximize"
+
+
+def test_table_validation_and_case_flags():
+    base = ["r1", "consensus", "4", "4", "none", "suite", "dev", "", "small", "True", "", "51.6", "maximize", "exact",
+            "", "", "100", "", "metrics", "0" * 64]
+    text = ",".join(traces.TABLE_COLUMNS) + "\n" + ",".join(base) + "\n"
+    (r,) = checked(traces.from_table(put("t-ci.csv", text), "ref"))
+    assert r["outcome"]["valid"] is True
+    for col, bad_val in ((9, ""), (8, " ; ")):
+        bad = list(base)
+        bad[col] = bad_val
+        try:
+            list(traces.from_table(put("t-bad.csv", ",".join(traces.TABLE_COLUMNS) + "\n" + ",".join(bad) + "\n"), "ref"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted invalid table column {col}={bad_val!r}")
+
+
+def test_summarise_keeps_invalid_scored_runs_in_same_task():
+    head = "model,task,arm,team_size,score,input_tokens,cache_read_tokens,output_tokens\n"
+    body = "m,graph,solo,1,50,1,1,1\nm,graph,solo,1,,1,1,1\n"
+    recs = checked(traces.from_teams_csv(put("inv-scored.csv", head + body), "ref"))
+    rows = traces.summarise(recs)
+    assert len(rows) == 1, rows
+    assert rows[0]["task"] == "graph" and rows[0]["runs"] == 2 and rows[0]["invalid"] == 1 and rows[0]["meanScore"] == 50.0
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -71,6 +71,31 @@ def test_broken_dictionary_never_stops_a_contract():
     assert c["valid"] and c["pattern"] == "fanout", (c["pattern"], c["issues"])
 
 
+
+
+def test_match_prefers_longest_trigger_and_cache_detects_size_change():
+    with tempfile.TemporaryDirectory(prefix="aodl-wf-hard-") as td:
+        p = Path(td) / "workflows.json"
+        doc = {
+            "schema": "wf.v1",
+            "workflows": [
+                {"id": "generic-build", "name": "Build", "pattern": "solo", "owner": "dev",
+                 "triggers": ["build", "build release package"]},
+                {"id": "release-helper", "name": "Release", "pattern": "fanout", "owner": "ops",
+                 "triggers": ["build release"]},
+            ],
+        }
+        p.write_text(json.dumps(doc), encoding="utf-8")
+        m = workflows.match("please build release package now", str(p))
+        assert m and m["id"] == "generic-build" and m["hit"] == "build release package", m
+        st = p.stat()
+        doc["workflows"][0]["owner"] = "updated-owner-name"
+        p.write_text(json.dumps(doc), encoding="utf-8")
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+        reloaded = workflows.load(str(p))
+        assert reloaded[0]["owner"] == "updated-owner-name", reloaded
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

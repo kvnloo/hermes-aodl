@@ -49,6 +49,7 @@ def show_tv(c: dict, ttl: int = 900, base: str = TV_BASE, force: bool = False) -
     now = time.time()
     obj = {"seq": int(now * 1000), "view": "ephemeral", "args": {}, "t": now, "until": now + ttl,
            "title": (c.get("goal") or c["utterance"])[:70]}
+    COND.mkdir(parents=True, exist_ok=True)
     tmp = COND / "now.json.aodl-tmp"
     tmp.write_text(json.dumps(obj))
     tmp.replace(COND / "now.json")
@@ -63,11 +64,13 @@ def publish_candidates(c: dict, files: list[str], labels: list[str] | None = Non
     d = ARTS / rel_dir
     d.mkdir(parents=True, exist_ok=True)
     out = []
-    for i, f in enumerate(files[:len(KEYS)]):
+    for i, f in enumerate(files):
+        if len(out) >= len(KEYS):
+            break
         src = Path(f).expanduser()
         if not src.is_file():
             continue
-        key = KEYS[i]
+        key = KEYS[len(out)]
         dst = d / f"{key}{src.suffix.lower()}"
         shutil.copyfile(src, dst)
         out.append({"key": key, "label": (labels[i] if labels and i < len(labels) else src.stem)[:80],

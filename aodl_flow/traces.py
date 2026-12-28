@@ -121,16 +121,22 @@ def from_escalation(path: Path, ref: str) -> Iterator[dict]:
 def from_arena(path: Path, ref: str) -> Iterator[dict]:
     for row, sha in _jsonl(path):
         m = re.fullmatch(r"(\w+)\[(.*)\]", row["policy_id"])
-        args = [part.split("=", 1) for part in m[2].split(",")] if m else []
-        if any(part[0] not in ARENA_ROLES | ARENA_SETTINGS for part in args):
+        raw_parts = [p for p in m[2].split(",") if p] if (m and m[2]) else []
+        if not m or not raw_parts or any("=" not in p for p in raw_parts):
             raise UnknownPattern(f"arena policy {row['policy_id']!r}")
-        models = list(dict.fromkeys(part[1] for part in args if part[0] in ARENA_ROLES))
+        args = [p.split("=", 1) for p in raw_parts]
+        if any(k not in ARENA_ROLES | ARENA_SETTINGS or not v for k, v in args):
+            raise UnknownPattern(f"arena policy {row['policy_id']!r}")
+        role_keys = [k for k, _ in args if k in ARENA_ROLES]
+        models = list(dict.fromkeys(v for k, v in args if k in ARENA_ROLES))
+        if not models:
+            raise UnknownPattern(f"arena policy {row['policy_id']!r}")
         n = teams = 1
-        if m and m[1] in ARENA_POLICIES:
+        if m[1] in ARENA_POLICIES:
             name, how = ARENA_POLICIES[m[1]]
             n = len(models)  # a cascade counts its models, not each model's samples
-        elif m and m[1].endswith("Solo") and args[0][0] in ("solver", "proposer"):
-            name, how = ("solo" if args[0][0] == "solver" else "vote"), "none"
+        elif m[1].endswith("Solo") and len(role_keys) == 1 and role_keys[0] in ("solver", "proposer"):
+            name, how = ("solo" if role_keys[0] == "solver" else "vote"), "none"
             if name == "vote":
                 n = teams = VOTE_SAMPLES
         else:
@@ -140,12 +146,16 @@ def from_arena(path: Path, ref: str) -> Iterator[dict]:
         frontier, small = row.get("frontier_tokens") or 0, row.get("slm_tokens") or 0
         # Every policy but FrontierSolo calls a small model, so 0 there means nobody counted.
         tokens = None if not small and m[1] != "FrontierSolo" else _count(frontier + small)
+        usd = _num(row.get("total_usd"))
+        wall_ms = _num(row.get("total_wall_ms"))
+        if (usd is not None and usd < 0) or (wall_ms is not None and wall_ms < 0):
+            raise ValueError(f"negative arena cost for {row['run_id']!r}")
         yield _record(
             row["run_id"], (name, n, teams, how),
             (row["benchmark"], row["task_id"], None), models,
             (True, bool(row["verified_pass"]), None, None, row["oracle_kind"]),
             # total_usd is API spend. Local compute was never priced, so 0 is unknown, not free.
-            (_num(row.get("total_usd")) or None, (_num(row.get("total_wall_ms")) or 0) / 1000 or None, tokens, None),
+            (usd or None, (wall_ms or 0) / 1000 or None, tokens, None),
             ("arena-receipts", ref, sha))
 
 
@@ -171,14 +181,14 @@ def from_edgebench(path: Path, ref: str, *, pattern=("solo", 1, 1, "none"), mode
     raw = path.read_bytes()
     row = json.loads(raw)
     score, valid = _num(row.get("score")), row.get("valid") is True
-    said = re.search(r"\b(lower|higher) is better\b", row.get("summary") or "")
+    said = re.search(r"\b(lower|higher) is better\b", row.get("summary") or "", re.I)
     if valid and (score is None or not said):
         raise ValueError(f"{path.name}: a valid report needs a score and a stated direction")
     if not said:
         score = None
     yield _record(
         row["submission_id"], pattern, ("edgebench", row["task_id"], None), list(models),
-        (valid, None, score, None if score is None else {"lower": "minimize", "higher": "maximize"}[said[1]], "sforge eval"),
+        (valid, None, score, None if score is None else {"lower": "minimize", "higher": "maximize"}[said[1].lower()], "sforge eval"),
         (None, None, None, None), ("edgebench-report", ref, _sha(raw)))
 
 
@@ -195,10 +205,19 @@ def from_table(path: Path, ref: str) -> Iterator[dict]:
         if tuple(reader.fieldnames or ()) != TABLE_COLUMNS:
             raise ValueError(f"{path.name}: the columns must be {', '.join(TABLE_COLUMNS)}")
         for row in reader:
+            valid_raw = (row["valid"] or "").strip().lower()
+            if valid_raw not in ("true", "false"):
+                raise ValueError(f"{path.name}: valid must be true or false, got {row['valid']!r}")
+            passed_raw = (row["passed"] or "").strip().lower()
+            if passed_raw not in flag:
+                raise ValueError(f"{path.name}: passed must be true, false or blank, got {row['passed']!r}")
+            models = [m.strip() for m in row["models"].split(";") if m.strip()]
+            if not models:
+                raise ValueError(f"{path.name}: models must be non-empty for run {row['run_id']!r}")
             yield _record(
                 row["run_id"], (row["pattern"], int(row["agents"]), int(row["teams"]), row["coordination"]),
-                (row["suite"], row["task"], row["split"] or None), row["models"].split(";"),
-                (flag[row["valid"]], flag[row["passed"]], _num(row["score"]), row["direction"] or None, row["verifier"]),
+                (row["suite"], row["task"], row["split"] or None), models,
+                (flag[valid_raw], flag[passed_raw], _num(row["score"]), row["direction"] or None, row["verifier"]),
                 (_num(row["usd"]), _num(row["wall_seconds"]), _count(row["tokens"]), _count(row["model_calls"])),
                 (row["source_kind"], ref, row["source_sha256"]))
 
@@ -212,10 +231,17 @@ def summarise(records: list[dict]) -> list[dict]:
     """Per suite, split, pattern, size, models and verifier (and per task when scored): runs, pass rate or mean score, and mean cost.
 
     A mean cost needs every valid run measured. Averaging only the known ones would skew the comparison."""
+    scored_tasks = {
+        (r["task"]["suite"], r["task"]["id"], r["outcome"]["verifier"])
+        for r in records if r["outcome"]["score"] is not None
+    }
     groups: dict[tuple, list[dict]] = {}
     for r in records:
         p = r["pattern"]
-        task = r["task"]["id"] if r["outcome"]["score"] is not None else ""  # scores of different tasks do not average
+        is_scored = r["outcome"]["score"] is not None or (
+            r["task"]["suite"], r["task"]["id"], r["outcome"]["verifier"]
+        ) in scored_tasks
+        task = r["task"]["id"] if is_scored else ""  # scores of different tasks do not average
         groups.setdefault((r["task"]["suite"], task, r["task"]["split"] or "", p["id"], p["agents"], "+".join(r["models"]),
                            r["outcome"]["verifier"]), []).append(r)
     mean = lambda xs: sum(xs) / len(xs) if xs else None  # noqa: E731

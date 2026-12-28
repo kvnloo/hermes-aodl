@@ -20,7 +20,7 @@ STOP = {"the", "and", "for", "with", "this", "that", "from", "into", "your", "yo
         "please", "agents", "agent", "lanes", "lane", "kevin", "his", "him", "bot", "bots", "each", "every", "before"}
 WEAK_MIN = 2
 
-_cache: dict[str, tuple[float, list[dict]]] = {}
+_cache: dict[str, tuple[tuple[int, int], list[dict]]] = {}
 
 
 def _paths(configured: str = "") -> list[Path]:
@@ -45,17 +45,18 @@ def slim(doc: dict) -> dict:
 def load(configured: str = "") -> list[dict]:
     for p in _paths(configured):
         try:
-            mt = p.stat().st_mtime
+            st = p.stat()
+            key = (st.st_mtime_ns, st.st_size)
         except OSError:
             continue
         hit = _cache.get(str(p))
-        if hit and hit[0] == mt:
+        if hit and hit[0] == key:
             return hit[1]
         try:
             wfs = slim(json.loads(p.read_text()))["workflows"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        _cache[str(p)] = (mt, wfs)
+        _cache[str(p)] = (key, wfs)
         return wfs
     return []
 
@@ -75,7 +76,7 @@ def match(text: str, configured: str = "") -> dict | None:
     words = _words(low)
     best, best_score = None, 0.0
     for w in load(configured):
-        trig = next((t for t in (w.get("triggers") or []) if _phrase_hit(low, t)), None)
+        trig = max((t for t in (w.get("triggers") or []) if _phrase_hit(low, t)), key=len, default=None)
         if trig:
             score, hit, kind = 100 + len(trig), trig, "strong"
         else:

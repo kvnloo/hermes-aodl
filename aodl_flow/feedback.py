@@ -25,18 +25,19 @@ RX_STOP = re.compile(r"\b(stop|pause|park it|later)\b", re.I)
 
 def interpret(text: str, n_cands: int) -> dict:
     t = text.strip()
+    limit = min(max(n_cands, 0), 8)
     picks = []
     for m in RX_LETTER.finditer(t):
         k = m.group(1).upper()
-        if ord(k) - 65 < max(n_cands, 1) and k not in picks:
+        if 0 <= ord(k) - 65 < limit and k not in picks:
             # "a" as an article is common: only count lowercase a when it stands alone or with "option"
             if m.group(1) == "a" and not re.search(r"(option|variant|candidate|^)\s*a\b", t[:m.end()], re.I):
                 continue
             picks.append(k)
     for m in RX_ORD.finditer(t):
         k = ORD[m.group(1).lower()]
-        k = k or (chr(64 + n_cands) if n_cands else None)
-        if k and k not in picks:
+        k = k or (chr(64 + limit) if limit else None)
+        if k and 0 <= ord(k) - 65 < limit and k not in picks:
             picks.append(k)
     notes = RX_LETTER.sub("", t) if picks else t
     notes = re.sub(r"^\W*(?:but|and|,)\s*", "", RX_ORD.sub("", notes)).strip(" ,.")
