@@ -53,6 +53,12 @@ The AODL checkout is found via `plugins.entries.aodl.aodl_root`, `$AODL_ROOT`, o
 - The `pre_llm_call` hook only remembers the owner's exact words for the number lock; it injects 0 bytes on every turn (no `[aodl]` hint). The agent reaches aodl through the tool descriptions.
   It only adds context to the user message, never the system prompt.
 
+## Compare patterns on real runs
+
+`python3 -m aodl_flow.traces <kind> <file> --ref <public name>` turns a finished experiment ledger into AODL run
+records (`aodl.run_record.v1`, defined in AODL's `profiles/orchestration-evidence.md`). Kinds: `escalation`, `arena`,
+`teams-csv`, `edgebench`, and `table` for any other experiment. Add `--summary` for one line per pattern. Records hold no prompts, answers or transcripts.
+
 ## Optional: z0live and a TV
 
 With [z0live](https://github.com/kvnloo/z0live) installed, short visible work goes to its conductor
