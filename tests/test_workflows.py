@@ -15,7 +15,7 @@ os.environ.setdefault("AODL_ROUTING_LIVE", str(Path(tempfile.mkdtemp()) / "live.
 from aodl_flow import contract as K, workflows  # noqa: E402
 
 BUNDLED = str(ROOT / "data" / "workflows.json")
-AODL = os.environ.get("AODL_ROOT") or str(Path.home() / "workspace/sandbox/repos/aodl")
+AODL = os.environ.get("AODL_ROOT", "")
 
 
 def test_bundled_copy_loads():

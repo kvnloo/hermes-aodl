@@ -66,9 +66,12 @@ def smoke(TMP: Path):
                               "aodl_patterns", "aodl_workflows"}, ctx.tools
     wf = json.loads(ctx.tools["aodl_workflows"][0]({"query": "dream loop this hero shot"}))
     assert wf["match"] and wf["match"]["id"] == "dream-loop" and wf["match"]["owner"] == "director", wf
-    assert "pre_llm_call" in ctx.hooks and "aodl" in ctx.commands
+    assert not ctx.hooks and "aodl" in ctx.commands, ctx.hooks
 
-    pats = call(ctx, "aodl_patterns")["patterns"]
+    got = call(ctx, "aodl_patterns")
+    assert "shared-board" in got["guide"] and "bottleneck" in got["guide"], got["guide"]
+    assert "shared-board" not in call(ctx, "aodl_patterns", method="vote")["guide"]
+    pats = got["patterns"]
     assert len(pats) == 11 and any(p["id"] == "mesh" and not p["runs_in_hermes"] for p in pats)
     assert any(p["id"] == "tier_tree" and p["runs_in_hermes"] for p in pats)
 
@@ -78,6 +81,7 @@ def smoke(TMP: Path):
     # run -> conductor inbox line with the contract tag and the explicit lane count
     r = call(ctx, "aodl_run", text="dream loop the TV home view, I wanna pick")
     assert r["dispatch"]["target"] == "conductor", r
+    assert "may never start" in r["warning"], r  # the fake conductor has never logged anything
     assert r["tv"]["shown"] is False  # dead TV port -> refuses to push, says why
     inbox = (TMP / "cond" / "inbox.jsonl").read_text().splitlines()
     line = json.loads(inbox[-1])
@@ -106,10 +110,6 @@ def smoke(TMP: Path):
     assert sorted(p.name for p in dd.iterdir()) == ["A.png", "B.png"], list(dd.iterdir())
     man = json.loads(Path(cd["phone"]["manifest"]).read_text())
     assert man["cards"][0]["candidates"][1]["key"] == "B"
-
-    # hook injects nothing, even for pick-like / agent-naming messages while a contract waits (pull-based)
-    for msg in ("B but warmer", "spin up 6 agents on the flaky tests", "what's the weather", ""):
-        assert ctx.hooks["pre_llm_call"](session_id="s", user_message=msg) is None, msg
 
     # stale pick refused; current pick -> rev 1, next round dispatched, taste memory written
     stale = call(ctx, "aodl_feedback", text="A", rev=5)
@@ -146,7 +146,32 @@ def smoke(TMP: Path):
 
     out = ctx.commands["aodl"]("plan best of 2 on the readme intro")
     assert "Best of N x2" in out and "not started" in out, out
-    print("ok plugin:", len(ctx.tools), "tools, hook, /aodl; tmp", TMP)
+
+    # one status over every harness: a plan from the aodl command, a broken file and an undispatched draft all show
+    store = TMP / "store" / "contracts"
+    tool = K.shared()
+    assert tool.main(["plan", "beat the baseline", "--method", "best-of-n", "--why", "tries vary",
+                      "--check", "score.py"]) == 0
+    mine = next(c for c in (json.loads(f.read_text()) for f in store.glob("*.json")) if "say" not in c)
+    (store / "c-broken.json").write_text("{")
+    full["created"] -= 7200
+    (store / f"{nxt['id']}.json").write_text(json.dumps(full))
+    st = call(ctx, "aodl_status")
+    assert st["needs_attention"] and "c-broken" in st["now"] and mine["id"] in st["now"], st["now"]
+    assert any("NOT STARTED" in ln and nxt["id"] in ln for ln in st["now"].splitlines()), st["now"]
+    assert all(c["id"] != mine["id"] for c in st["contracts"])
+    assert call(ctx, "aodl_status", id=mine["id"])["now"]["state"] == "DRAFT"
+    assert "c-broken" in ctx.commands["aodl"]("")
+
+    # a wrong spec path is an error everywhere, and saves nothing
+    before = sorted(store.iterdir())
+    os.environ["AODL_ROOT"] = str(TMP / "nowhere")
+    for name, args in (("aodl_plan", {"text": "swarm of 3 on x"}), ("aodl_run", {"text": "swarm of 3 on x"}),
+                       ("aodl_status", {}), ("aodl_patterns", {})):
+        assert "AODL spec not found" in json.loads(ctx.tools[name][0](args)).get("error", ""), name
+    assert "AODL spec not found" in ctx.commands["aodl"]("swarm of 3 on x")
+    assert sorted(store.iterdir()) == before
+    print("ok plugin:", len(ctx.tools), "tools, no hook, /aodl; tmp", TMP)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 """Phrase -> AODL contract: pick a pattern, build the hotl-0.2 graph, validate it with kvnloo/aodl's fail-closed
 validator, compile it with the Hermes dry-run compiler, attach the user's say-points, store it.
 
-The AODL checkout is imported by path (config `aodl_root`), never vendored, so the spec stays the single source
-of truth (map/areas/z0-stack.md: z0 `aodl` owns typed intent/plan contracts; runtime lives elsewhere).
+The spec is the exact copy of kvnloo/aodl in `_spec/` (tests/test_bundled_spec.py compares the two), unless config
+`aodl_root` or $AODL_ROOT names a checkout. A path that is named but wrong is an error, never a silent fallback.
 """
 from __future__ import annotations
 
@@ -17,33 +17,47 @@ from . import patterns, say, topology, workflows
 from .ir import Graph, safe_id, sha256
 from .parse import Request, parse
 
-AODL_CANDIDATES = ("~/aodl", "~/src/aodl", "~/code/aodl", "~/workspace/repos/aodl", "~/workspace/aodl")
+BUNDLED_SPEC = Path(__file__).resolve().parent / "_spec"
 
 
 def find_aodl_root(configured: str = "") -> str:
-    """kvnloo/aodl checkout: explicit config > $AODL_ROOT > a few common clone locations. '' when none is found."""
-    for c in (configured, os.environ.get("AODL_ROOT", ""), *AODL_CANDIDATES):
-        if c and (Path(c).expanduser() / "aodl_contract" / "validator.py").exists():
-            return str(Path(c).expanduser())
-    return ""
+    """Where the spec is: explicit config, then $AODL_ROOT, then the bundled copy."""
+    named = configured or os.environ.get("AODL_ROOT", "")
+    root = Path(named).expanduser().resolve() if named else BUNDLED_SPEC
+    if not (root / "aodl_contract" / "validator.py").exists():
+        raise FileNotFoundError(f"AODL spec not found at {root}. Fix or clear plugins.entries.aodl.settings.aodl_root "
+                                "and $AODL_ROOT; with both empty the bundled copy is used")
+    return str(root)
 
 
-DEFAULT_AODL_ROOT = find_aodl_root()
 # XDG state dir: contracts, events, taste memory, dream rounds, optional say-policy override
 STORE = Path(os.environ.get("AODL_FLOW_HOME", str(Path.home() / ".local/state/aodl-flow")))
 
 
 # --- spec access ----------------------------------------------------------------------------------------------
 
+def _use_spec(root: str) -> Path:
+    """Make `import aodl_contract` mean the spec at this root."""
+    r = Path(find_aodl_root(root))
+    loaded = sys.modules.get("aodl_contract")
+    if loaded and Path(loaded.__file__).resolve().parent.parent != r:
+        for name in [m for m in sys.modules if m.split(".")[0] == "aodl_contract"]:
+            del sys.modules[name]
+    if sys.path[:1] != [str(r)]:
+        sys.path[:] = [str(r), *(p for p in sys.path if p != str(r))]
+    return r
+
+
+def shared(root: str = ""):
+    """The harness-neutral aodl command as a module: the methods guide, past results and the status view."""
+    _use_spec(root)
+    from aodl_contract import tool  # noqa: PLC0415
+    return tool
+
+
 def _load_spec(root: str):
-    """Return (validate, compile_document) from the AODL checkout, or raise with a plain reason."""
-    found = find_aodl_root(root)
-    if not found:
-        raise FileNotFoundError("AODL checkout not found: clone https://github.com/kvnloo/aodl and set aodl_root "
-                                "(plugins.entries.aodl.aodl_root) or $AODL_ROOT")
-    r = Path(found)
-    if str(r) not in sys.path:
-        sys.path.insert(0, str(r))
+    """Return (validate, compile_document) from the AODL spec, or raise with a plain reason."""
+    r = _use_spec(root)
     from aodl_contract import validate  # noqa: PLC0415
     spec = importlib.util.spec_from_file_location("aodl_hermes_compiler", r / "compiler" / "hermes.py")
     mod = importlib.util.module_from_spec(spec)
@@ -127,9 +141,11 @@ def _gate_tail(g: Graph, decision: dict) -> None:
 
 
 def build(text: str, agents: int | None = None, pattern: str | None = None, outcome: str | None = None,
-          harness: str | None = None, aodl_root: str = DEFAULT_AODL_ROOT, source: str = "chat",
+          harness: str | None = None, aodl_root: str = "", source: str = "chat",
           workflows_path: str = "", tiers: list[dict] | None = None,
           max_agents: int = patterns.MAX_AGENTS, max_depth: int = patterns.MAX_TREE_DEPTH) -> dict:
+    # first, and outside any try: a contract nobody could check must not be saved as a normal draft
+    validate, compile_document = _load_spec(aodl_root)
     req = parse(text, agents=agents, pattern=pattern, outcome=outcome, tiers=tiers)
     if harness:
         req.harness = harness
@@ -172,15 +188,11 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
                                                         decision["attention"])
     doc = g.doc(built.policies, built.constraints)
 
-    issues, plan, compile_issues = [], None, []
-    try:
-        validate, compile_document = _load_spec(aodl_root)
-        issues = [str(i) for i in validate(doc)]
-        if not issues:
-            plan, ci = compile_document(doc)
-            compile_issues = [str(i) for i in ci]
-    except Exception as e:  # spec missing/broken: say so, never pretend it validated
-        issues = [f"spec unavailable: {e}"]
+    plan, compile_issues = None, []
+    issues = [str(i) for i in validate(doc)]
+    if not issues:
+        plan, ci = compile_document(doc)
+        compile_issues = [str(i) for i in ci]
 
     goal = text  # the user's whole sentence is the job; an "I want ..." clause is an acceptance check, not the goal
     history = ""
@@ -205,7 +217,7 @@ def build(text: str, agents: int | None = None, pattern: str | None = None, outc
         "say": decision, "notes": built.notes,
         "valid": not issues and not compile_issues, "issues": issues + compile_issues,
         "aodl": doc, "plan": plan, "lanes": lanes, "revision": 0, "status": "drafted", "feedback": [],
-        "topology": topology.pick(pid, doc, aodl_root),
+        "topology": topology.pick(pid, doc, find_aodl_root(aodl_root)),
         "workflow": workflows.brief(wf),
     }
     save(contract)
@@ -269,16 +281,20 @@ def load(cid: str) -> dict:
 
 
 def latest(n: int = 10) -> list[dict]:
+    """Newest contracts this plugin made. Plans from the aodl command and unreadable files are in the shared status."""
     d = STORE / "contracts"
     if not d.exists():
         return []
-    files = sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:n]
     out = []
-    for f in files:
+    for f in sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        if len(out) == n:
+            break
         try:
-            out.append(json.loads(f.read_text()))
+            c = json.loads(f.read_text())
         except ValueError:
-            pass
+            continue
+        if isinstance(c, dict) and "say" in c:
+            out.append(c)
     return out
 
 

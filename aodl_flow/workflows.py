@@ -1,7 +1,6 @@
 """The workflow dictionary: every recurring job type, its owner bot and the pattern it runs as.
 
-Source of truth is kvnloo/home map/workflows.json (built by tools/workflow_dictionary.py). The plugin ships a slim
-copy in data/workflows.json so it works without the home checkout; a newer home copy wins when present.
+The plugin ships it in data/workflows.json. Config `workflows_path` or $AODL_WORKFLOWS names another copy.
 
 A match is "strong" when one of the workflow's trigger phrases appears in the user's words; only a strong match
 may supply the pattern, and only when the user named none (the user's words always win, contract.choose).
@@ -14,7 +13,6 @@ import re
 from pathlib import Path
 
 BUNDLED = Path(__file__).resolve().parent.parent / "data" / "workflows.json"
-HOME_MAP = Path.home() / "workspace" / "repos" / "home" / "map" / "workflows.json"
 KEEP = ("id", "name", "plain", "owner", "pattern", "silhouette", "runs_in_hermes", "fallback", "triggers", "skills",
         "repos", "rules", "status")
 STOP = {"the", "and", "for", "with", "this", "that", "from", "into", "your", "you", "our", "can", "all", "its", "own",
@@ -27,11 +25,11 @@ _cache: dict[str, tuple[float, list[dict]]] = {}
 
 def _paths(configured: str = "") -> list[Path]:
     out = [Path(p).expanduser() for p in (configured, os.environ.get("AODL_WORKFLOWS", "")) if p]
-    return out + [HOME_MAP, BUNDLED]
+    return out + [BUNDLED]
 
 
 def slim(doc: dict) -> dict:
-    """The bundled copy: drop quotes, steps, card history and evidence (they live in the home map)."""
+    """Drop quotes, steps, card history and evidence."""
     wfs = []
     for w in doc.get("workflows", []):
         s = {k: w.get(k) for k in KEEP}

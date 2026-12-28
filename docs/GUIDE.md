@@ -26,9 +26,8 @@ than the parallelism saved. Give those parts one writer.
 ## The workflow dictionary
 
 Every recurring kind of job (upstream PR, dream loop, disk cleanup, release, ...) has a row in the workflow
-dictionary: owner bot, pattern, skills, repos, and how its past cards went. Source: kvnloo/home
-`map/WORKFLOWS.md` / `map/workflows.json`; the plugin bundles a slim copy in `data/workflows.json` and prefers
-the home copy when it is checked out (config `workflows_path` or `$AODL_WORKFLOWS` override both).
+dictionary: owner bot, pattern, skills and repos. It is `data/workflows.json`; config `workflows_path` or
+`$AODL_WORKFLOWS` names another copy.
 
 - Your named pattern always wins. A taste call is still a dream loop.
 - When you name no pattern and your words hit one of a workflow's trigger phrases, that workflow's pattern is

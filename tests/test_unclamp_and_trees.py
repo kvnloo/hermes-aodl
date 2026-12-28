@@ -10,7 +10,7 @@ Verifies:
   4. Compact hotl-0.2 IR validated directly against kvnloo/aodl's fail-closed validator_02 and Hermes compiler.
   5. Fail-closed safety refusals for n > 256 (e.g. n=5000) and depth > 4 (e.g. depth=6) without OOMing.
 
-Run: AODL_ROOT=/Users/kvn/workspace/repos/aodl pytest -v tests/test_unclamp_and_trees.py
+Run: pytest -v tests/test_unclamp_and_trees.py
 """
 from __future__ import annotations
 
@@ -30,9 +30,6 @@ from aodl_flow import contract, dispatch, ir, patterns  # noqa: E402
 from aodl_flow.parse import has_orchestration_signal, parse  # noqa: E402
 
 AODL_ROOT = contract.find_aodl_root()
-if not AODL_ROOT:
-    raise SystemExit("AODL checkout not found: set AODL_ROOT or clone kvnloo/aodl")
-
 if AODL_ROOT not in sys.path:
     sys.path.insert(0, AODL_ROOT)
 from aodl_contract.validator import validate_02  # noqa: E402
